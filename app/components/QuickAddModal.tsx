@@ -269,6 +269,21 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   ]
   const categoriesForType = allCategories.filter(c => !c.type || c.type === type)
 
+  // สลับรายจ่าย/รายรับด้วยมือ: ถ้าหมวดที่เลือกอยู่เป็นของอีกประเภท ให้ล้างหมวดทิ้ง
+  const switchType = (next: "expense" | "income") => {
+    if (next === type) return
+    setType(next)
+    if (next === "income" && kind === "bill_payment") setKind("regular")
+    if (category) {
+      const known = allCategories.some(c => c.name === category)
+      const validForNext = allCategories.some(c => c.name === category && (!c.type || c.type === next))
+      if (known && !validForNext) {
+        setCategory("")
+        setCategorySearch("")
+      }
+    }
+  }
+
   const topCategories = (() => {
     const counts = new Map<string, number>()
     categoryUsage.filter(u => u.type === type).forEach(u => {
@@ -576,11 +591,11 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         {inputMode === "form" && (
           <div className="px-6 pb-6 flex flex-col gap-3">
             <div className="flex gap-3">
-              <button onClick={() => { setType("expense") }}
+              <button onClick={() => switchType("expense")}
                 className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors ${type === "expense" ? "bg-[#D85A30] text-white border-[#D85A30]" : "border-gray-200 text-gray-600"}`}>
                 รายจ่าย
               </button>
-              <button onClick={() => { setType("income"); if (kind === "bill_payment") setKind("regular") }}
+              <button onClick={() => switchType("income")}
                 className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors ${type === "income" ? "bg-[#1D9E75] text-white border-[#1D9E75]" : "border-gray-200 text-gray-600"}`}>
                 รายรับ
               </button>
