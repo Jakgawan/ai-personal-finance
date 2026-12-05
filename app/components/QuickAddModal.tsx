@@ -8,6 +8,7 @@ import { useWithdrawWarning } from "./useWithdrawWarning"
 import { showToast } from "./Toast"
 import CategoryIcon from "./CategoryIcon"
 import { todayLocal } from "@/lib/recurring"
+import { CATEGORY_COLORS } from "@/lib/category-icons"
 import { topItems, type TopItem } from "@/lib/quick-amounts"
 import { isValidDateString } from "@/lib/date-valid"
 import { prepareSlipImage } from "@/lib/slip-image"
@@ -68,6 +69,10 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   const [showAllCategories, setShowAllCategories] = useState(false)
   const [categorySearch, setCategorySearch] = useState("")
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false)
+  const [creatingCategory, setCreatingCategory] = useState(false)
+  const createReqRef = useRef(0)
+  // หมวดที่เพิ่งสร้างในฟอร์มนี้ — แสดงทันทีก่อน Sidebar โหลดหมวดใหม่มาให้
+  const [extraCategories, setExtraCategories] = useState<Category[]>([])
   const [categoryUsage, setCategoryUsage] = useState<{ category: string; type: string }[]>([])
 
   const [kind, setKind] = useState<FormKind>("regular")
@@ -168,6 +173,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     setShowDetails(false)
     setRecentTx([])
     setCategorySearch(""); setCategoryDropdownOpen(false)
+    setExtraCategories([]); setCreatingCategory(false)
+    createReqRef.current += 1
     cancelSlip(); setSlipError(""); setAmountHint(""); setDateHint("")
   }, [open, cancelSlip])
 
@@ -256,7 +263,11 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     })
   }
 
-  const categoriesForType = categories.filter(c => !c.type || c.type === type)
+  const allCategories: Category[] = [
+    ...categories,
+    ...extraCategories.filter(x => !categories.some(c => c.id === x.id)),
+  ]
+  const categoriesForType = allCategories.filter(c => !c.type || c.type === type)
 
   const topCategories = (() => {
     const counts = new Map<string, number>()
@@ -271,6 +282,54 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   const filteredCategories = categoriesForType.filter(c =>
     c.name.toLowerCase().includes(categorySearch.toLowerCase())
   )
+
+  const trimmedSearch = categorySearch.trim()
+  const canCreateCategory =
+    trimmedSearch !== "" &&
+    !categoriesForType.some(c => c.name.trim().toLowerCase() === trimmedSearch.toLowerCase())
+
+  const handleCreateCategory = async () => {
+    if (creatingCategory || !trimmedSearch) return
+    createReqRef.current += 1
+    const myId = createReqRef.current
+    setCreatingCategory(true)
+    const newName = trimmedSearch
+    const { data: { user } } = await supabase.auth.getUser()
+    if (myId !== createReqRef.current) return
+    if (!user) {
+      showToast("สร้างหมวดไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+      setCreatingCategory(false)
+      return
+    }
+    const { data, error } = await supabase
+      .from("categories")
+      .insert({
+        user_id: user.id,
+        name: newName,
+        type,
+        color: CATEGORY_COLORS[allCategories.length % CATEGORY_COLORS.length],
+        icon: "",
+      })
+      .select()
+      .single()
+    if (myId !== createReqRef.current) {
+      // ปิดฟอร์ม/มีคำขอใหม่ระหว่างรอ — ถ้าสร้างสำเร็จให้ Sidebar โหลดใหม่ แต่ไม่เลือก/ไม่ toast
+      if (!error && data) window.dispatchEvent(new CustomEvent("categoriesChanged"))
+      return
+    }
+    if (error || !data) {
+      showToast("สร้างหมวดไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+      setCreatingCategory(false)
+      return
+    }
+    setExtraCategories(prev => [...prev, data as Category])
+    setCategory(newName)
+    setCategorySearch(newName)
+    setCategoryDropdownOpen(false)
+    window.dispatchEvent(new CustomEvent("categoriesChanged"))
+    showToast(`สร้างหมวด "${newName}" แล้ว`)
+    setCreatingCategory(false)
+  }
 
   const handleParseAI = async () => {
     if (!aiText.trim()) return
@@ -626,6 +685,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                     </button>
                   ))}
                   <button
+                    type="button"
+                    aria-label="ค้นหาหรือเพิ่มหมวดหมู่"
                     onClick={() => {
                       setShowAllCategories(v => !v)
                       setCategorySearch(category)
@@ -639,16 +700,17 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                   <div className="relative">
                     <input
                       type="text"
+                      disabled={creatingCategory}
                       value={categorySearch}
                       onChange={e => { setCategorySearch(e.target.value); setCategoryDropdownOpen(true); if (category) setCategory("") }}
                       onFocus={() => setCategoryDropdownOpen(true)}
                       onBlur={() => setTimeout(() => setCategoryDropdownOpen(false), 150)}
-                      placeholder="พิมพ์ค้นหาหมวดหมู่..."
+                      placeholder="ค้นหา หรือพิมพ์ชื่อหมวดใหม่..."
                       className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9E75] text-gray-800"
                     />
                     {categoryDropdownOpen && (
                       <div className="absolute z-10 mt-1 w-full max-h-48 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg">
-                        {filteredCategories.length === 0 ? (
+                        {filteredCategories.length === 0 && !canCreateCategory ? (
                           <p className="px-3 py-2 text-sm text-gray-400">ไม่พบหมวดหมู่</p>
                         ) : (
                           filteredCategories.map(c => (
@@ -667,6 +729,18 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                               <span>{c.name}</span>
                             </button>
                           ))
+                        )}
+                        {canCreateCategory && (
+                          <button
+                            type="button"
+                            disabled={creatingCategory}
+                            onMouseDown={e => e.preventDefault()}
+                            onClick={handleCreateCategory}
+                            className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-50 flex items-center gap-2 text-[#1D9E75] font-medium disabled:opacity-60 ${filteredCategories.length > 0 ? "border-t border-gray-100" : ""}`}
+                          >
+                            {creatingCategory ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
+                            <span>สร้างหมวด &quot;{trimmedSearch}&quot;</span>
+                          </button>
                         )}
                       </div>
                     )}

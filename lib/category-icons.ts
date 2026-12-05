@@ -61,6 +61,9 @@ export const CATEGORY_ICONS: CategoryIconEntry[] = [
   { key: "tag", label: "อื่นๆ", Icon: Tag },
 ]
 
+// สีหมวดหมู่ที่เลือกได้ (ใช้ทั้งหน้าตั้งค่าและตอนสร้างหมวดจากฟอร์มจด)
+export const CATEGORY_COLORS: string[] = ["#1D9E75", "#D85A30", "#378ADD", "#F59E0B", "#8B5CF6", "#EC4899", "#6B7280"]
+
 // หา entry จาก key — คืน undefined ถ้าไม่ตรง (เช่น legacy emoji หรือค่าว่าง)
 export function getCategoryIcon(key?: string | null): CategoryIconEntry | undefined {
   if (!key) return undefined

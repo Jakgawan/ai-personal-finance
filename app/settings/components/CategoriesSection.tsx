@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase"
 import { Lightbulb, ClipboardList } from "lucide-react"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import CategoryIcon from "@/app/components/CategoryIcon"
-import { CATEGORY_ICONS } from "@/lib/category-icons"
+import { CATEGORY_ICONS, CATEGORY_COLORS } from "@/lib/category-icons"
 import { showToast } from "@/app/components/Toast"
 
 type Category = {
@@ -16,7 +16,7 @@ type Category = {
   icon: string
 }
 
-const COLORS = ["#1D9E75", "#D85A30", "#378ADD", "#F59E0B", "#8B5CF6", "#EC4899", "#6B7280"]
+const COLORS = CATEGORY_COLORS
 
 export default function CategoriesSection() {
   const [categories, setCategories] = useState<Category[]>([])

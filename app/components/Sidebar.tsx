@@ -93,6 +93,19 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("profileModeChanged", handler)
   }, [])
 
+  // สร้างหมวดจากฟอร์มจด -> โหลดเฉพาะหมวดหมู่ใหม่ (error = ไม่ทำอะไร)
+  useEffect(() => {
+    const handler = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      const { data, error } = await supabase.from("categories").select("*").eq("user_id", user.id)
+      if (error || !data) return
+      setCategories(data)
+    }
+    window.addEventListener("categoriesChanged", handler)
+    return () => window.removeEventListener("categoriesChanged", handler)
+  }, [])
+
   useEffect(() => {
     const fetchData = async () => {
       const { data: { user } } = await supabase.auth.getUser()
