@@ -28,6 +28,7 @@ type Message = {
   role: "user" | "assistant"
   content: string
   created_at?: string
+  temp?: boolean
 }
 
 export default function AIChatPage() {
@@ -51,13 +52,18 @@ export default function AIChatPage() {
   const loadHistory = async () => {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("chat_history")
       .select("*")
       .eq("user_id", user.id)
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
       .limit(50)
-    setMessages((data || []) as Message[])
+    if (error) {
+      showToast("โหลดประวัติแชทไม่สำเร็จ", "error")
+      return
+    }
+    // ดึง 50 ข้อความล่าสุด แล้วกลับให้เก่า -> ใหม่
+    setMessages(((data || []) as Message[]).slice().reverse())
   }
 
   const CONTEXT_LOAD_FAILED = "โหลดข้อมูลการเงินของผู้ใช้ไม่สำเร็จ จึงไม่มีตัวเลขการเงิน ห้ามเดาหรือสมมติตัวเลข ให้แจ้งผู้ใช้ว่าดูข้อมูลไม่ได้ในตอนนี้"
@@ -156,12 +162,18 @@ export default function AIChatPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          messages: newMessages.slice(-10),
+          messages: newMessages.filter(m => !m.temp).slice(-10).map(m => ({ role: m.role, content: m.content })),
           financialContext,
         }),
       })
 
-      const data = await res.json()
+      const data: { reply?: string } = await res.json().catch(() => ({}))
+      if (!res.ok || typeof data.reply !== "string") {
+        // ตอบพลาด: แสดงเป็นฟองชั่วคราว ไม่บันทึกลงประวัติ
+        setMessages(prev => [...prev, { role: "assistant", content: data.reply || "ไม่สามารถตอบได้ในขณะนี้ ลองใหม่อีกครั้ง", temp: true }])
+        setLoading(false)
+        return
+      }
       const assistantMsg: Message = { role: "assistant", content: data.reply }
 
       setMessages(prev => [...prev, assistantMsg])
@@ -175,7 +187,7 @@ export default function AIChatPage() {
         showToast("บันทึกประวัติแชทไม่สำเร็จ", "error")
       }
     } catch {
-      setMessages(prev => [...prev, { role: "assistant", content: "เกิดข้อผิดพลาด กรุณาลองใหม่" }])
+      setMessages(prev => [...prev, { role: "assistant", content: "เกิดข้อผิดพลาด กรุณาลองใหม่", temp: true }])
     }
 
     setLoading(false)
@@ -253,7 +265,11 @@ export default function AIChatPage() {
               }`}
             >
               {msg.role === "assistant" ? (
-                    <ReactMarkdown>
+                    <ReactMarkdown
+                      disallowedElements={["img"]}
+                      unwrapDisallowed
+                      components={{ a: ({ children }) => <span>{children}</span> }}
+                    >
                     {msg.content}
                     </ReactMarkdown>
                     ) : msg.content}
@@ -293,6 +309,7 @@ export default function AIChatPage() {
             }}
             placeholder="ถามเรื่องการเงิน... (Enter เพื่อส่ง)"
             rows={1}
+            maxLength={4000}
             className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#1D9E75]"
           />
           <button

@@ -15,6 +15,7 @@ import { kindLabel } from "@/lib/kind-label"
 import { pickActiveOpening } from "@/lib/opening-balance"
 import { isSavingKind } from "@/lib/savings"
 import { formatAmount } from "@/lib/daily-budget"
+import { todayLocal } from "@/lib/recurring"
 
 type Transaction = {
   id: string
@@ -178,7 +179,7 @@ export default function TransactionPage() {
   const openAddModal = () => {
     setEditId(null)
     setName(""); setAmount("")
-    setDate(new Date().toISOString().split("T")[0])
+    setDate(todayLocal())
     setType("expense")
     setCategory(""); setCycleId(""); setNote("")
     setKind("regular")
@@ -310,7 +311,7 @@ export default function TransactionPage() {
     })
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, "รายการ")
-    XLSX.writeFile(wb, `transactions-${new Date().toISOString().split("T")[0]}.xlsx`)
+    XLSX.writeFile(wb, `transactions-${todayLocal()}.xlsx`)
   }
 
   const currentYear = new Date().getFullYear()
@@ -545,7 +546,7 @@ export default function TransactionPage() {
                 const dayTx = txByDay[dateStr] || []
                 const dayIncome = dayTx.filter(t => t.type === "income" && !isSavingKind(t.kind)).reduce((s, t) => s + Number(t.amount), 0)
                 const dayExpense = dayTx.filter(t => t.type === "expense" && !isSavingKind(t.kind)).reduce((s, t) => s + Number(t.amount), 0)
-                const isToday = dateStr === new Date().toISOString().split("T")[0]
+                const isToday = dateStr === todayLocal()
                 const isSelected = selectedDay === dateStr
                 return (
                   <button

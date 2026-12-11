@@ -83,6 +83,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   // กดค้างบนรายการบ่อย: timer + ธงบอกว่ากดค้างครบแล้ว (กัน click ตามมาบันทึก)
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressed = useRef(false)
+  const savingRef = useRef(false)
 
   useEffect(() => {
     if (!open || mode !== "full") return
@@ -223,7 +224,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       longPressed.current = false
       return
     }
-    if (loading) return
+    if (loading || savingRef.current) return
+    savingRef.current = true
+    try {
     setLoading(true)
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) {
@@ -261,6 +264,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         showToast("ยกเลิกแล้ว")
       },
     })
+    } finally {
+      savingRef.current = false
+    }
   }
 
   const allCategories: Category[] = [
@@ -465,6 +471,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
 
   const handleSave = async () => {
     if (!Number.isFinite(amountNum) || amountNum <= 0 || !date) return
+    if (savingRef.current) return
+    savingRef.current = true
+    try {
     setLoading(true)
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) {
@@ -490,6 +499,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     setLoading(false)
     onClose()
     showToast("บันทึกสำเร็จ")
+    } finally {
+      savingRef.current = false
+    }
   }
 
   return (

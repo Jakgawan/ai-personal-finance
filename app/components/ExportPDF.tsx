@@ -6,6 +6,8 @@ import { FileText, Loader2 } from "lucide-react"
 import { isSavingKind } from "@/lib/savings"
 import { kindLabel } from "@/lib/kind-label"
 import { formatAmount } from "@/lib/daily-budget"
+import { escapeHtml } from "@/lib/html-escape"
+import { showToast } from "@/app/components/Toast"
 
 type Transaction = {
   name: string
@@ -22,15 +24,20 @@ export default function ExportPDF() {
 
   const generatePDF = async () => {
     setLoading(true)
-
+    try {
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { setLoading(false); return }
+    if (!user) return
 
-    const { data: tx } = await supabase
+    const { data: tx, error: txError } = await supabase
       .from("transactions")
       .select("*")
       .eq("user_id", user.id)
       .order("date", { ascending: false })
+
+    if (txError) {
+      showToast("โหลดข้อมูลไม่สำเร็จ", "error")
+      return
+    }
 
     const transactions: Transaction[] = tx || []
 
@@ -97,10 +104,10 @@ export default function ExportPDF() {
           <tbody>
             ${transactions.map(t => `
               <tr>
-                <td>${t.date}</td>
-                <td>${t.name}${kindLabel(t.kind, t.type) ? ` <span style="color:#888">(${kindLabel(t.kind, t.type)})</span>` : ""}</td>
-                <td>${t.category || "-"}</td>
-                <td>${t.note || "-"}</td>
+                <td>${escapeHtml(t.date)}</td>
+                <td>${escapeHtml(t.name)}${kindLabel(t.kind, t.type) ? ` <span style="color:#888">(${escapeHtml(kindLabel(t.kind, t.type))})</span>` : ""}</td>
+                <td>${escapeHtml(t.category || "-")}</td>
+                <td>${escapeHtml(t.note || "-")}</td>
                 <td class="tx-income" style="text-align:right">${t.type === "income" ? "฿" + formatAmount(Number(t.amount)) : ""}</td>
                 <td class="tx-expense" style="text-align:right">${t.type === "expense" ? "฿" + formatAmount(Number(t.amount)) : ""}</td>
               </tr>
@@ -136,8 +143,11 @@ export default function ExportPDF() {
       })
       .from(element)
       .save()
-
-    setLoading(false)
+    } catch {
+      showToast("สร้าง PDF ไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
