@@ -101,6 +101,11 @@ export default function RecurringSection() {
 
   const saveItem = async () => {
     if (!name || !amount) return
+    const n = Number(amount)
+    if (!Number.isFinite(n) || n <= 0) {
+      showToast("จำนวนเงินต้องมากกว่า 0", "error")
+      return
+    }
     setLoading(true)
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return

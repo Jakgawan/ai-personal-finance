@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuthUser, createUserClient } from "@/lib/supabase-server"
 import { getWebPush, sendPush } from "@/lib/push"
+import { isAllowedPushEndpoint } from "@/lib/push-endpoint"
 
 export async function POST(req: NextRequest) {
   const user = await getAuthUser(req)
@@ -10,8 +11,11 @@ export async function POST(req: NextRequest) {
   const { data: subs, error } = await supabase
     .from("push_subscriptions")
     .select("endpoint, p256dh, auth")
+    .order("endpoint", { ascending: true })
+    .limit(5)
   if (error) return NextResponse.json({ error: "db" }, { status: 500 })
-  if (!subs || subs.length === 0) return NextResponse.json({ error: "no_subscription" }, { status: 400 })
+  const subsAllowed = (subs ?? []).filter((s) => isAllowedPushEndpoint(s.endpoint as string))
+  if (subsAllowed.length === 0) return NextResponse.json({ error: "no_subscription" }, { status: 400 })
 
   const wp = getWebPush()
   if (!wp) return NextResponse.json({ error: "not_configured" }, { status: 500 })
@@ -23,7 +27,7 @@ export async function POST(req: NextRequest) {
   }
 
   let sent = 0
-  for (const sub of subs) {
+  for (const sub of subsAllowed) {
     const result = await sendPush(wp, sub, payload)
     if (result === "ok") sent++
     if (result === "gone") {

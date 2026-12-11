@@ -1,35 +1,27 @@
-import { createServerClient } from "@supabase/ssr"
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 
-export async function proxy(req: NextRequest) {
-  const res = NextResponse.next()
-  
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() { return req.cookies.getAll() },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            res.cookies.set(name, value, options)
-          )
-        },
-      },
-    }
-  )
+// proxy นี้เช็คแค่ว่า "น่าจะล็อกอินอยู่" จากชื่อ cookie เท่านั้น (ไม่ยิงเครือข่ายไป Supabase)
+// การตรวจสิทธิ์จริงทำที่ RLS และ API routes (getUser) ส่วนการ refresh token ทำโดย browser client
+function hasAuthCookie(req: NextRequest): boolean {
+  // รวม cookie ที่ถูกแบ่งชิ้น เช่น sb-xxx-auth-token.0 / .1
+  return req.cookies
+    .getAll()
+    .some(
+      ({ name }) =>
+        name.startsWith("sb-") && name.includes("-auth-token") && !name.endsWith("-code-verifier")
+    )
+}
 
-  const { data: { session } } = await supabase.auth.getSession()
-
+export function proxy(req: NextRequest) {
   const publicPaths = ["/login", "/register", "/forgot-password", "/reset-password"]
   const isPublicPath = publicPaths.some((path) => req.nextUrl.pathname.startsWith(path))
 
-  if (!session && !isPublicPath) {
+  if (!hasAuthCookie(req) && !isPublicPath) {
     return NextResponse.redirect(new URL("/login", req.url))
   }
 
-  return res
+  return NextResponse.next()
 }
 
 export const config = {

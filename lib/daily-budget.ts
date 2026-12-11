@@ -72,7 +72,9 @@ function monthBounds(todayStr: string): { start: string; end: string } {
 }
 
 export function formatMoney(n: number): string {
-  return Math.round(n).toLocaleString(undefined, { maximumFractionDigits: 0 })
+  if (!Number.isFinite(n)) return "0"
+  const r = Math.round(n)
+  return (r === 0 ? 0 : r).toLocaleString(undefined, { maximumFractionDigits: 0 })
 }
 
 // ยอดที่ผู้ใช้กรอก/ผลรวมของยอดที่กรอก: จำนวนเต็มแสดงไม่มีทศนิยม, มีเศษแสดง 2 ตำแหน่ง
