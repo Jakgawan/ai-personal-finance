@@ -18,10 +18,22 @@ import { calcSpendable, getCurrentPeriod, toLegacyBudget } from "@/lib/spendable
 import { calcCarryIn } from "@/lib/period-carry-in"
 import { summarizePeriod } from "@/lib/period-summary"
 import { isSavingKind, computeSavingsTotals } from "@/lib/savings"
-import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend
-} from "recharts"
+import dynamic from "next/dynamic"
+
+// กราฟอยู่ล่างหน้า โหลดทีหลังเพื่อให้หน้าแรกเร็วขึ้น (จองความสูง 220 ไว้ไม่ให้เลย์เอาต์ขยับ)
+const chartPlaceholder = () => <div style={{ height: 220 }} />
+const MonthlyBarChart = dynamic(
+  () => import("@/app/components/DashboardCharts").then((m) => m.MonthlyBarChart),
+  { ssr: false, loading: chartPlaceholder }
+)
+const CategoryDonutChart = dynamic(
+  () => import("@/app/components/DashboardCharts").then((m) => m.CategoryDonutChart),
+  { ssr: false, loading: chartPlaceholder }
+)
+const CategoryColumnChart = dynamic(
+  () => import("@/app/components/DashboardCharts").then((m) => m.CategoryColumnChart),
+  { ssr: false, loading: chartPlaceholder }
+)
 
 type Transaction = {
   id: string
@@ -1008,15 +1020,7 @@ export default function Dashboard() {
       {/* กราฟย้อนหลัง 6 เดือน */}
       <div className="bg-white rounded-xl p-4 md:p-5 shadow-sm mb-6">
         <h2 className="text-sm font-semibold text-gray-700 mb-4">รายรับ vs รายจ่าย ย้อนหลัง 6 เดือน</h2>
-        <ResponsiveContainer width="100%" height={220}>
-          <BarChart data={last6Months} barGap={4}>
-            <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-            <YAxis tick={{ fontSize: 11 }} />
-            <Tooltip formatter={(v) => `฿${formatAmount(Number(v ?? 0))}`} />
-            <Bar dataKey="income" name="รายรับ" fill="#1D9E75" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="expense" name="รายจ่าย" fill="#D85A30" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
+        <MonthlyBarChart data={last6Months} />
       </div>
 
               {/* กราฟรายจ่ายแบ่งหมวด */}
@@ -1054,27 +1058,10 @@ export default function Dashboard() {
                 </div>
               )}
               {chartMode === "donut" && (
-                <ResponsiveContainer width="100%" height={220}>
-                  <PieChart>
-                    <Pie data={expenseByCategory} cx="50%" cy="50%" innerRadius={60} outerRadius={90} dataKey="value">
-                      {expenseByCategory.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                    </Pie>
-                    <Legend />
-                    <Tooltip formatter={(v) => `฿${formatAmount(Number(v ?? 0))}`} />
-                  </PieChart>
-                </ResponsiveContainer>
+                <CategoryDonutChart data={expenseByCategory} colors={COLORS} />
               )}
               {chartMode === "column" && (
-                <ResponsiveContainer width="100%" height={220}>
-                  <BarChart data={expenseByCategory}>
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip formatter={(v) => `฿${formatAmount(Number(v ?? 0))}`} />
-                    <Bar dataKey="value" radius={[4, 4, 0, 0]}>
-                      {expenseByCategory.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+                <CategoryColumnChart data={expenseByCategory} colors={COLORS} />
               )}
               {chartMode === "table" && (
                 <table className="w-full text-sm">
