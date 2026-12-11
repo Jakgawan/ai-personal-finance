@@ -8,6 +8,7 @@ import { getNextIncomeDate, todayInBangkok, formatDateLabel } from "@/lib/income
 import { Plus, Pencil, Trash2, CalendarClock, Scale } from "lucide-react"
 import AdjustBalanceModal from "@/app/components/AdjustBalanceModal"
 import { pickActiveOpening } from "@/lib/opening-balance"
+import { formatAmount } from "@/lib/daily-budget"
 
 type IncomeSource = {
   id: string
@@ -320,7 +321,7 @@ export default function IncomeSourcesSection() {
               </p>
             ) : activeOpening ? (
               <p className="text-sm text-gray-800 mt-1">
-                <span className="font-semibold tabular-nums">฿{activeOpening.entered_amount.toLocaleString()}</span>
+                <span className="font-semibold tabular-nums">฿{formatAmount(activeOpening.entered_amount)}</span>
                 <span className="text-xs text-gray-400"> {activeOpening.source === "onboarding_backfill" ? `ยอด ณ ต้นวันที่ ${formatDateLabel(activeOpening.opening_date)}` : `ตั้งเมื่อ ${formatDateLabel(todayInBangkok(new Date(activeOpening.created_at)))}`}</span>
               </p>
             ) : (
@@ -387,7 +388,7 @@ export default function IncomeSourcesSection() {
                   <p className="text-sm font-medium text-gray-800 truncate">{s.name}</p>
                   <p className="text-xs text-gray-400 mt-0.5">{describeDays(s.monthly_days)}</p>
                   {s.amount !== null && (
-                    <p className="text-xs text-[#1D9E75] mt-0.5">฿{s.amount.toLocaleString()}</p>
+                    <p className="text-xs text-[#1D9E75] mt-0.5">฿{formatAmount(s.amount)}</p>
                   )}
                 </div>
                 <div className="flex gap-1 shrink-0">

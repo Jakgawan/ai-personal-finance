@@ -10,7 +10,7 @@ import { MessageCircle } from "lucide-react"
 import { pickActiveOpening } from "@/lib/opening-balance"
 import { todayInBangkok, getNextIncomeDate, getPreviousIncomeDate } from "@/lib/income-schedule"
 import { calcSpendable, getCurrentPeriod } from "@/lib/spendable"
-import { summarizePeriod, buildFinancialContext, pickRecent } from "@/lib/period-summary"
+import { summarizePeriod, buildFinancialContext, pickRecent, summarizeExpenseByCategory } from "@/lib/period-summary"
 
 type Transaction = {
   name: string
@@ -20,6 +20,7 @@ type Transaction = {
   kind: string | null
   envelope_id: string | null
   created_at: string
+  category?: string | null
 }
 
 type Message = {
@@ -27,6 +28,7 @@ type Message = {
   role: "user" | "assistant"
   content: string
   created_at?: string
+  temp?: boolean
 }
 
 export default function AIChatPage() {
@@ -50,13 +52,18 @@ export default function AIChatPage() {
   const loadHistory = async () => {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("chat_history")
       .select("*")
       .eq("user_id", user.id)
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
       .limit(50)
-    setMessages((data || []) as Message[])
+    if (error) {
+      showToast("โหลดประวัติแชทไม่สำเร็จ", "error")
+      return
+    }
+    // ดึง 50 ข้อความล่าสุด แล้วกลับให้เก่า -> ใหม่
+    setMessages(((data || []) as Message[]).slice().reverse())
   }
 
   const CONTEXT_LOAD_FAILED = "โหลดข้อมูลการเงินของผู้ใช้ไม่สำเร็จ จึงไม่มีตัวเลขการเงิน ห้ามเดาหรือสมมติตัวเลข ให้แจ้งผู้ใช้ว่าดูข้อมูลไม่ได้ในตอนนี้"
@@ -69,7 +76,7 @@ export default function AIChatPage() {
         return
       }
       const [txRes, srcRes, cycleRes, profRes, openRes, assetRes, liabRes] = await Promise.all([
-        supabase.from("transactions").select("name, amount, type, date, kind, envelope_id, created_at").eq("user_id", user.id).order("date", { ascending: false }),
+        supabase.from("transactions").select("name, amount, type, date, kind, envelope_id, created_at, category").eq("user_id", user.id).order("date", { ascending: false }),
         supabase.from("income_sources").select("schedule_type, monthly_days").eq("user_id", user.id),
         supabase.from("pay_cycles").select("start_day").eq("user_id", user.id),
         supabase.from("financial_profile").select("target_date").eq("user_id", user.id).maybeSingle(),
@@ -118,6 +125,7 @@ export default function AIChatPage() {
         totalAssets,
         totalLiabilities: totalLiab,
         recent: pickRecent(tx, today, 20),
+        byCategory: summarizeExpenseByCategory(tx, period, today),
       }))
     } catch {
       setFinancialContext(CONTEXT_LOAD_FAILED)
@@ -154,12 +162,18 @@ export default function AIChatPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          messages: newMessages.slice(-10),
+          messages: newMessages.filter(m => !m.temp).slice(-10).map(m => ({ role: m.role, content: m.content })),
           financialContext,
         }),
       })
 
-      const data = await res.json()
+      const data: { reply?: string } = await res.json().catch(() => ({}))
+      if (!res.ok || typeof data.reply !== "string") {
+        // ตอบพลาด: แสดงเป็นฟองชั่วคราว ไม่บันทึกลงประวัติ
+        setMessages(prev => [...prev, { role: "assistant", content: data.reply || "ไม่สามารถตอบได้ในขณะนี้ ลองใหม่อีกครั้ง", temp: true }])
+        setLoading(false)
+        return
+      }
       const assistantMsg: Message = { role: "assistant", content: data.reply }
 
       setMessages(prev => [...prev, assistantMsg])
@@ -173,7 +187,7 @@ export default function AIChatPage() {
         showToast("บันทึกประวัติแชทไม่สำเร็จ", "error")
       }
     } catch {
-      setMessages(prev => [...prev, { role: "assistant", content: "เกิดข้อผิดพลาด กรุณาลองใหม่" }])
+      setMessages(prev => [...prev, { role: "assistant", content: "เกิดข้อผิดพลาด กรุณาลองใหม่", temp: true }])
     }
 
     setLoading(false)
@@ -251,7 +265,11 @@ export default function AIChatPage() {
               }`}
             >
               {msg.role === "assistant" ? (
-                    <ReactMarkdown>
+                    <ReactMarkdown
+                      disallowedElements={["img"]}
+                      unwrapDisallowed
+                      components={{ a: ({ children }) => <span>{children}</span> }}
+                    >
                     {msg.content}
                     </ReactMarkdown>
                     ) : msg.content}
@@ -291,6 +309,7 @@ export default function AIChatPage() {
             }}
             placeholder="ถามเรื่องการเงิน... (Enter เพื่อส่ง)"
             rows={1}
+            maxLength={4000}
             className="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#1D9E75]"
           />
           <button
@@ -305,6 +324,7 @@ export default function AIChatPage() {
           <p className="text-xs text-gray-400 text-center mt-2">กำลังโหลดข้อมูลการเงิน...</p>
         )}
         <p className="text-xs text-gray-400 text-center mt-2">Shift+Enter เพื่อขึ้นบรรทัดใหม่</p>
+        <p className="text-xs text-gray-400 text-center mt-1">คำตอบจาก AI อาจคลาดเคลื่อน ใช้ประกอบการตัดสินใจเท่านั้น ไม่ใช่คำแนะนำจากผู้เชี่ยวชาญการเงิน</p>
       </div>
 
       <ConfirmModal

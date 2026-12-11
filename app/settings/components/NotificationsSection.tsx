@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import { BellRing } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
+import { isAllowedPushEndpoint } from "@/lib/push-endpoint"
 
 type Status = "loading" | "unsupported" | "denied" | "ready"
 
@@ -110,6 +111,13 @@ export default function NotificationsSection() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || !json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
         throw new Error("missing data")
+      }
+      if (!isAllowedPushEndpoint(json.endpoint)) {
+        await sub.unsubscribe().catch(() => false)
+        sub = null
+        setEnabled(false)
+        showToast("เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน", "error")
+        return
       }
       const { error } = await supabase.from("push_subscriptions").upsert(
         {

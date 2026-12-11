@@ -5,6 +5,9 @@ import { supabase } from "@/lib/supabase"
 import { FileText, Loader2 } from "lucide-react"
 import { isSavingKind } from "@/lib/savings"
 import { kindLabel } from "@/lib/kind-label"
+import { formatAmount } from "@/lib/daily-budget"
+import { escapeHtml } from "@/lib/html-escape"
+import { showToast } from "@/app/components/Toast"
 
 type Transaction = {
   name: string
@@ -21,15 +24,20 @@ export default function ExportPDF() {
 
   const generatePDF = async () => {
     setLoading(true)
-
+    try {
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { setLoading(false); return }
+    if (!user) return
 
-    const { data: tx } = await supabase
+    const { data: tx, error: txError } = await supabase
       .from("transactions")
       .select("*")
       .eq("user_id", user.id)
       .order("date", { ascending: false })
+
+    if (txError) {
+      showToast("โหลดข้อมูลไม่สำเร็จ", "error")
+      return
+    }
 
     const transactions: Transaction[] = tx || []
 
@@ -75,9 +83,9 @@ export default function ExportPDF() {
             <tr><th>รายการ</th><th>จำนวน (บาท)</th></tr>
           </thead>
           <tbody>
-            <tr><td>รายรับทั้งหมด</td><td class="tx-income" style="text-align:right">฿${totalIncome.toLocaleString()}</td></tr>
-            <tr><td>รายจ่ายทั้งหมด</td><td class="tx-expense" style="text-align:right">฿${totalExpense.toLocaleString()}</td></tr>
-            <tr><td><b>ยอดคงเหลือ</b></td><td style="text-align:right; font-weight:bold; color:${balance >= 0 ? "#1D9E75" : "#D85A30"}">฿${balance.toLocaleString()}</td></tr>
+            <tr><td>รายรับทั้งหมด</td><td class="tx-income" style="text-align:right">฿${formatAmount(totalIncome)}</td></tr>
+            <tr><td>รายจ่ายทั้งหมด</td><td class="tx-expense" style="text-align:right">฿${formatAmount(totalExpense)}</td></tr>
+            <tr><td><b>ยอดคงเหลือ</b></td><td style="text-align:right; font-weight:bold; color:${balance >= 0 ? "#1D9E75" : "#D85A30"}">${balance < 0 ? "-" : ""}฿${formatAmount(Math.abs(balance))}</td></tr>
           </tbody>
         </table>
 
@@ -96,20 +104,20 @@ export default function ExportPDF() {
           <tbody>
             ${transactions.map(t => `
               <tr>
-                <td>${t.date}</td>
-                <td>${t.name}${kindLabel(t.kind, t.type) ? ` <span style="color:#888">(${kindLabel(t.kind, t.type)})</span>` : ""}</td>
-                <td>${t.category || "-"}</td>
-                <td>${t.note || "-"}</td>
-                <td class="tx-income" style="text-align:right">${t.type === "income" ? "฿" + Number(t.amount).toLocaleString() : ""}</td>
-                <td class="tx-expense" style="text-align:right">${t.type === "expense" ? "฿" + Number(t.amount).toLocaleString() : ""}</td>
+                <td>${escapeHtml(t.date)}</td>
+                <td>${escapeHtml(t.name)}${kindLabel(t.kind, t.type) ? ` <span style="color:#888">(${escapeHtml(kindLabel(t.kind, t.type))})</span>` : ""}</td>
+                <td>${escapeHtml(t.category || "-")}</td>
+                <td>${escapeHtml(t.note || "-")}</td>
+                <td class="tx-income" style="text-align:right">${t.type === "income" ? "฿" + formatAmount(Number(t.amount)) : ""}</td>
+                <td class="tx-expense" style="text-align:right">${t.type === "expense" ? "฿" + formatAmount(Number(t.amount)) : ""}</td>
               </tr>
             `).join("")}
           </tbody>
           <tfoot>
             <tr class="footer-row">
               <td colspan="4">รวมทั้งหมด</td>
-              <td class="tx-income" style="text-align:right">฿${totalIncome.toLocaleString()}</td>
-              <td class="tx-expense" style="text-align:right">฿${totalExpense.toLocaleString()}</td>
+              <td class="tx-income" style="text-align:right">฿${formatAmount(totalIncome)}</td>
+              <td class="tx-expense" style="text-align:right">฿${formatAmount(totalExpense)}</td>
             </tr>
           </tfoot>
         </table>
@@ -135,8 +143,11 @@ export default function ExportPDF() {
       })
       .from(element)
       .save()
-
-    setLoading(false)
+    } catch {
+      showToast("สร้าง PDF ไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (

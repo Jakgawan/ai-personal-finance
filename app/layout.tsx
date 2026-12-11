@@ -24,7 +24,23 @@ const geistMono = Geist_Mono({
 function RecurringProcessor() {
   useEffect(() => {
     // ประมวลผลรายการซ้ำที่ถึงกำหนดแล้ว (มี guard กันสร้างซ้ำ + โชว์ toast เองถ้ามี error อยู่ใน lib/recurring.ts)
-    processDueRecurring()
+    // เลื่อนไปทำตอนเบราว์เซอร์ว่าง เพื่อไม่แย่ง query แรกของหน้า
+    const run = (): void => {
+      processDueRecurring()
+        .then((r) => { if (r.created.length > 0) window.dispatchEvent(new CustomEvent("transactionAdded")) })
+        .catch(() => {})
+    }
+    let idleId: number | undefined
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
+    if (typeof window.requestIdleCallback === "function") {
+      idleId = window.requestIdleCallback(run, { timeout: 3000 })
+    } else {
+      timeoutId = setTimeout(run, 1500)
+    }
+    return () => {
+      if (idleId !== undefined) window.cancelIdleCallback(idleId)
+      if (timeoutId !== undefined) clearTimeout(timeoutId)
+    }
   }, [])
 
   return null

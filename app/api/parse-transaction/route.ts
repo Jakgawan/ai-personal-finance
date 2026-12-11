@@ -10,8 +10,18 @@ export async function POST(req: NextRequest) {
 
     const { text, mode, categories } = await req.json()
 
+    if (typeof text !== "string" || text.length < 1 || text.length > 1000) {
+      return NextResponse.json({ error: "invalid text" }, { status: 400 })
+    }
+    if (categories !== undefined && categories !== null && !Array.isArray(categories)) {
+      return NextResponse.json({ error: "invalid categories" }, { status: 400 })
+    }
+
     const categoryNames: string[] = Array.isArray(categories)
-      ? categories.map((c: { name: string }) => c.name)
+      ? (categories as { name?: unknown }[])
+          .filter(c => !!c && typeof c.name === "string" && c.name.length > 0)
+          .map(c => (c.name as string).slice(0, 100))
+          .slice(0, 200)
       : []
 
     const systemPrompt = `คุณคือระบบแปลงข้อความภาษาไทยเป็นรายการธุรกรรมการเงิน ตอบเป็น JSON เท่านั้น ห้ามมีข้อความอื่นนอก JSON
@@ -28,10 +38,10 @@ ${categoryNames.length > 0
         : `- category: ใส่ null เสมอ ไม่ต้องเดา`}`
 
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY ?? "" },
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: "user", parts: [{ text }] }],
@@ -46,7 +56,7 @@ ${categoryNames.length > 0
 
     const parsed = JSON.parse(raw)
     return NextResponse.json({
-      name: typeof parsed.name === "string" ? parsed.name : "",
+      name: typeof parsed.name === "string" ? parsed.name.slice(0, 100) : "",
       amount: Number(parsed.amount) || 0,
       type: parsed.type === "income" ? "income" : "expense",
       category: mode === "full" && typeof parsed.category === "string" ? parsed.category : null,

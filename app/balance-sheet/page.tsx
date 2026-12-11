@@ -7,6 +7,7 @@ import { showToast } from "@/app/components/Toast"
 import { Lightbulb } from "lucide-react"
 import { todayInBangkok } from "@/lib/income-schedule"
 import { netSavedInRange } from "@/lib/savings"
+import { formatAmount } from "@/lib/daily-budget"
 
 type Asset = {
   id: string
@@ -353,7 +354,7 @@ export default function BalanceSheetPage() {
                     <p className="text-xs text-gray-400">อัปเดต {new Date(a.updated_at).toLocaleDateString("th-TH")}</p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <p className="text-sm font-semibold text-[#1D9E75]">฿{Number(a.value).toLocaleString()}</p>
+                    <p className="text-sm font-semibold text-[#1D9E75]">฿{formatAmount(Number(a.value))}</p>
                     <button onClick={() => openEditAsset(a)} className="text-xs text-[#378ADD] hover:underline">แก้ไข</button>
                     <button onClick={() => deleteAsset(a.id)} className="text-xs text-[#D85A30] hover:underline">ลบ</button>
                   </div>
@@ -362,14 +363,14 @@ export default function BalanceSheetPage() {
             )}
             <div className="flex justify-between px-5 py-2 bg-green-50">
               <p className="text-xs font-semibold text-gray-600">รวม{group.label}</p>
-              <p className="text-xs font-semibold text-[#1D9E75]">฿{groupTotal.toLocaleString()}</p>
+              <p className="text-xs font-semibold text-[#1D9E75]">฿{formatAmount(groupTotal)}</p>
             </div>
           </div>
         )
       })}
       <div className="flex justify-between px-5 py-3 bg-[#1D9E75]">
         <p className="text-sm font-bold text-white">สินทรัพย์รวม</p>
-        <p className="text-sm font-bold text-white">฿{totalAssets.toLocaleString()}</p>
+        <p className="text-sm font-bold text-white">฿{formatAmount(totalAssets)}</p>
       </div>
     </div>
   )
@@ -384,7 +385,7 @@ export default function BalanceSheetPage() {
         </p>
       </div>
       <div className="flex items-center gap-2 shrink-0">
-        <p className="text-sm font-semibold text-[#D85A30]">฿{Number(l.balance).toLocaleString()}</p>
+        <p className="text-sm font-semibold text-[#D85A30]">฿{formatAmount(Number(l.balance))}</p>
         <button onClick={() => openEditLiab(l)} className="text-xs text-[#378ADD] hover:underline">แก้ไข</button>
         <button onClick={() => deleteLiab(l.id)} className="text-xs text-[#D85A30] hover:underline">ลบ</button>
       </div>
@@ -415,7 +416,7 @@ export default function BalanceSheetPage() {
       )}
       <div className="flex justify-between px-5 py-2 bg-red-50">
         <p className="text-xs font-semibold text-gray-600">รวมหนี้ระยะสั้น</p>
-        <p className="text-xs font-semibold text-[#D85A30]">฿{shortTermDebt.toLocaleString()}</p>
+        <p className="text-xs font-semibold text-[#D85A30]">฿{formatAmount(shortTermDebt)}</p>
       </div>
 
       {/* กลุ่มหนี้ระยะยาว */}
@@ -433,13 +434,13 @@ export default function BalanceSheetPage() {
       )}
       <div className="flex justify-between px-5 py-2 bg-red-50">
         <p className="text-xs font-semibold text-gray-600">รวมหนี้ระยะยาว</p>
-        <p className="text-xs font-semibold text-[#D85A30]">฿{longTermDebt.toLocaleString()}</p>
+        <p className="text-xs font-semibold text-[#D85A30]">฿{formatAmount(longTermDebt)}</p>
       </div>
 
       {/* หนี้สินรวมทั้งหมด */}
       <div className="flex justify-between px-5 py-3 bg-[#D85A30]">
         <p className="text-sm font-bold text-white">หนี้สินรวม</p>
-        <p className="text-sm font-bold text-white">฿{totalLiabilities.toLocaleString()}</p>
+        <p className="text-sm font-bold text-white">฿{formatAmount(totalLiabilities)}</p>
       </div>
     </div>
   )
@@ -465,7 +466,7 @@ export default function BalanceSheetPage() {
               <p className={`text-base md:text-xl font-bold ${showNoAsset ? "text-[#D85A30]" : card.color} truncate`}>
                 {showNoAsset
                   ? "ไม่มีสินทรัพย์"
-                  : card.unit ? `${debtRatio.toFixed(1)}%` : `฿${Number(card.value).toLocaleString()}`}
+                  : card.unit ? `${debtRatio.toFixed(1)}%` : `${Number(card.value) < 0 ? "-" : ""}฿${formatAmount(Math.abs(Number(card.value)))}`}
               </p>
             </div>
           )
@@ -483,7 +484,7 @@ export default function BalanceSheetPage() {
               <p className="text-sm font-semibold mb-1">{ind.label}</p>
               <p className="text-xs opacity-70 mb-2">{ind.sub}</p>
               <p className="text-2xl font-bold mb-2">
-                {ind.missing ? "—" : ind.unit === " ฿" ? `฿${ind.value.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : `${ind.value.toFixed(1)}${ind.unit}`}
+                {ind.missing ? "—" : ind.unit === " ฿" ? `${ind.value < 0 ? "-" : ""}฿${formatAmount(Math.abs(ind.value))}` : `${ind.value.toFixed(1)}${ind.unit}`}
               </p>
               <div className="h-2 bg-white/50 rounded-full mb-2">
                 <div
@@ -512,21 +513,21 @@ export default function BalanceSheetPage() {
         <div className="grid grid-cols-2 gap-3">
   <div className="bg-green-50 rounded-xl p-3 text-center">
     <p className="text-xs text-gray-500 mb-1">รายได้/เดือน</p>
-    <p className="text-sm md:text-base font-bold text-[#1D9E75]">฿{monthlyIncome.toLocaleString()}</p>
+    <p className="text-sm md:text-base font-bold text-[#1D9E75]">฿{formatAmount(monthlyIncome)}</p>
   </div>
   <div className="bg-red-50 rounded-xl p-3 text-center">
     <p className="text-xs text-gray-500 mb-1">รายจ่าย/เดือน</p>
-    <p className="text-sm md:text-base font-bold text-[#D85A30]">฿{monthlyExpense.toLocaleString()}</p>
+    <p className="text-sm md:text-base font-bold text-[#D85A30]">฿{formatAmount(monthlyExpense)}</p>
   </div>
   <div className="bg-gray-50 rounded-xl p-3 text-center">
     <p className="text-xs text-gray-500 mb-1">เหลือ/เดือน</p>
     <p className={`text-sm md:text-base font-bold ${(monthlyIncome - monthlyExpense) >= 0 ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
-      ฿{(monthlyIncome - monthlyExpense).toLocaleString()}
+      {monthlyIncome - monthlyExpense < 0 ? "-" : ""}฿{formatAmount(Math.abs(monthlyIncome - monthlyExpense))}
     </p>
   </div>
   <div className="bg-blue-50 rounded-xl p-3 text-center">
     <p className="text-xs text-gray-500 mb-1">ออม/เดือน</p>
-    <p className="text-sm md:text-base font-bold text-[#378ADD]">฿{monthlySaving.toLocaleString()}</p>
+    <p className="text-sm md:text-base font-bold text-[#378ADD]">฿{formatAmount(monthlySaving)}</p>
   </div>
 </div>
 </div>
@@ -578,13 +579,13 @@ export default function BalanceSheetPage() {
             onClick={() => setActiveTab("assets")}
             className={`flex-1 py-2.5 text-sm font-medium transition-colors ${activeTab === "assets" ? "bg-[#1D9E75] text-white" : "text-gray-500"}`}
           >
-            สินทรัพย์ ฿{totalAssets.toLocaleString()}
+            สินทรัพย์ ฿{formatAmount(totalAssets)}
           </button>
           <button
             onClick={() => setActiveTab("liabilities")}
             className={`flex-1 py-2.5 text-sm font-medium transition-colors ${activeTab === "liabilities" ? "bg-[#D85A30] text-white" : "text-gray-500"}`}
           >
-            หนี้สิน ฿{totalLiabilities.toLocaleString()}
+            หนี้สิน ฿{formatAmount(totalLiabilities)}
           </button>
         </div>
       </div>
@@ -689,7 +690,7 @@ export default function BalanceSheetPage() {
     className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9E75] text-gray-800" />
   {savedThisMonth !== null && (
     <div className="flex items-center justify-between gap-2 mt-2 text-xs text-gray-500">
-      <span>เก็บได้จริงเดือนนี้ <span className="tabular-nums font-semibold text-gray-700">{savedThisMonth < 0 ? "-" : ""}฿{Math.abs(savedThisMonth).toLocaleString()}</span></span>
+      <span>เก็บได้จริงเดือนนี้ <span className="tabular-nums font-semibold text-gray-700">{savedThisMonth < 0 ? "-" : ""}฿{formatAmount(Math.abs(savedThisMonth))}</span></span>
       <button type="button" onClick={() => setSavingInput(String(Math.max(0, savedThisMonth)))}
         className="shrink-0 px-2 py-1 rounded-md border border-gray-200 text-[#1D9E75] hover:bg-gray-50">ใช้ยอดนี้</button>
     </div>
@@ -697,8 +698,8 @@ export default function BalanceSheetPage() {
   {incomeInput && Number(incomeInput) > 0 && (
     <div className="bg-green-50 rounded-lg p-2 mt-2 text-xs text-gray-600">
       <p className="font-semibold text-[#1D9E75] mb-1 inline-flex items-center gap-1"><Lightbulb size={14} className="text-[#1D9E75]" /> แนะนำเป้าออม</p>
-      <p>ขั้นต่ำ 10% = ฿{(Number(incomeInput) * 0.1).toLocaleString()}/เดือน</p>
-      <p>เหมาะสม 20% = ฿{(Number(incomeInput) * 0.2).toLocaleString()}/เดือน</p>
+      <p>ขั้นต่ำ 10% = ฿{formatAmount(Number(incomeInput) * 0.1)}/เดือน</p>
+      <p>เหมาะสม 20% = ฿{formatAmount(Number(incomeInput) * 0.2)}/เดือน</p>
       {savingInput && Number(savingInput) > 0 && (
         <p className="mt-1 font-semibold text-[#1D9E75]">
           ออมอยู่ {((Number(savingInput) / Number(incomeInput)) * 100).toFixed(1)}% ของรายได้

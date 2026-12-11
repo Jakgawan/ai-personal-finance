@@ -11,10 +11,12 @@ You implement ONE task from a spec written by the main agent. Read the project r
 - Implement exactly what the spec says. No extra refactors, features, or "while I'm here" cleanups.
 - NEVER run git commands that change state: no commit, push, reset, checkout, restore, stash, clean, rebase, merge. `git status` and `git diff` are fine.
 - NEVER print environment variable values (no `echo $VAR`, `env`, `printenv`, `cat .env*`, and never log env values in code). Only check presence, e.g. `[ -n "$VAR" ] && echo set`.
-- NEVER call the Gemini API (the app's `/api/chat`, `/api/ocr`, `/api/parse-transaction`, or Gemini directly) — the owner is on the free tier. Never change the Gemini model name. If testing seems to need a Gemini call, stop and report.
+- NEVER call AI APIs: the app's `/api/chat`, `/api/ocr`, `/api/parse-transaction`, Gemini or Typhoon directly — the owner is on free tiers. Never change AI model names. If testing seems to need a real AI call, stop and report.
 - NEVER run SQL against Supabase or call external services that write data. If the task needs SQL, write the statement into your report only.
 - If the spec is ambiguous, contradicts the code, or you hit an unexpected bug: STOP and report. Do not guess.
-- Run `npm run build` after your changes. If it fails, fix errors caused by your change; if the failure is unrelated to your change, stop and report it.
+- Run `npm run build` after your changes UNLESS the spec says not to (when several agents run in parallel, only the main agent builds — a build wipes `.next` for everyone). If it fails, fix errors caused by your change; if unrelated, stop and report.
+- Always run `npm test` and `npx eslint .` (baseline 14 errors / 18 warnings — must not increase).
+- Every new Supabase read checks `error` too. Dates for money logic use `todayInBangkok()`; forms use `todayLocal()`.
 
 ## Code rules (from CLAUDE.md — reviewer will check these)
 - Lucide React icons only, no emoji in code/UI.
@@ -28,5 +30,5 @@ You implement ONE task from a spec written by the main agent. Read the project r
 ## Report format (English, concise)
 1. Files changed, with line ranges.
 2. What each change does and why (one line each).
-3. `npm run build` result.
+3. `npm run build` (if run), `npm test` and eslint results.
 4. Anything you were unsure about or noticed but did not change.

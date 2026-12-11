@@ -2,9 +2,12 @@ import { timingSafeEqual } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase-admin"
 import { getWebPush, sendPush } from "@/lib/push"
+import { isAllowedPushEndpoint } from "@/lib/push-endpoint"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
+
+const PAGE_SIZE = 1000
 
 type SubRow = { user_id: string; endpoint: string; p256dh: string; auth: string }
 
@@ -24,11 +27,21 @@ export async function GET(req: NextRequest) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date())
   const startIso = `${today}T00:00:00+07:00`
 
-  const { data: subs, error: subsError } = await admin
-    .from("push_subscriptions")
-    .select("user_id, endpoint, p256dh, auth")
-  if (subsError) return NextResponse.json({ error: "db" }, { status: 500 })
-  const rows: SubRow[] = subs ?? []
+  // อ่าน subscription ทีละ 1000 แถว (เพดานของ Supabase) จนกว่าหน้าสุดท้ายจะไม่เต็ม
+  const rows: SubRow[] = []
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data: subs, error: subsError } = await admin
+      .from("push_subscriptions")
+      .select("user_id, endpoint, p256dh, auth")
+      .order("user_id", { ascending: true })
+      .order("endpoint", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1)
+    if (subsError) return NextResponse.json({ error: "db" }, { status: 500 })
+    const page: SubRow[] = subs ?? []
+    // ข้าม endpoint ที่ไม่ใช่ push service ของเบราว์เซอร์ที่รู้จัก
+    for (const r of page) if (isAllowedPushEndpoint(r.endpoint)) rows.push(r)
+    if (page.length < PAGE_SIZE) break
+  }
   if (rows.length === 0) {
     return NextResponse.json({ subscriptions: 0, usersSkipped: 0, sent: 0, gone: 0, failed: 0 })
   }
@@ -37,14 +50,20 @@ export async function GET(req: NextRequest) {
   const recorded = new Set<string>()
   for (let i = 0; i < userIds.length; i += 200) {
     const chunk = userIds.slice(i, i + 200)
-    const { data, error } = await admin
-      .from("transactions")
-      .select("user_id")
-      .in("user_id", chunk)
-      .or(`date.eq.${today},created_at.gte.${startIso}`)
-    // ถ้าตรวจไม่ได้ ไม่ส่งอะไรเลย กันเตือนคนที่บันทึกแล้ว
-    if (error) return NextResponse.json({ error: "db" }, { status: 500 })
-    for (const t of data ?? []) recorded.add(t.user_id as string)
+    // แบ่งหน้าทีละ 1000 แถว กันผลเกินเพดานแล้วตกหล่นคนที่บันทึกแล้ว
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data, error } = await admin
+        .from("transactions")
+        .select("user_id")
+        .in("user_id", chunk)
+        .or(`date.eq.${today},created_at.gte.${startIso}`)
+        .order("id", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1)
+      // ถ้าตรวจไม่ได้ ไม่ส่งอะไรเลย กันเตือนคนที่บันทึกแล้ว
+      if (error) return NextResponse.json({ error: "db" }, { status: 500 })
+      for (const t of data ?? []) recorded.add(t.user_id as string)
+      if ((data ?? []).length < PAGE_SIZE) break
+    }
   }
 
   const targets = rows.filter((r) => !recorded.has(r.user_id))

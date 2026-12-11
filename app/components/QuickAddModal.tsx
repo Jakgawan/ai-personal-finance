@@ -2,12 +2,13 @@
 
 import { useState, useEffect, useRef, useCallback } from "react"
 import { supabase } from "@/lib/supabase"
-import { Plus, Loader2, X, ChevronDown, ChevronUp, Camera } from "lucide-react"
+import { Plus, Loader2, X, ChevronDown, ChevronUp, Camera, Mail } from "lucide-react"
 import KindSelector, { type FormKind } from "./KindSelector"
 import { useWithdrawWarning } from "./useWithdrawWarning"
 import { showToast } from "./Toast"
 import CategoryIcon from "./CategoryIcon"
 import { todayLocal } from "@/lib/recurring"
+import { CATEGORY_COLORS } from "@/lib/category-icons"
 import { topItems, type TopItem } from "@/lib/quick-amounts"
 import { isValidDateString } from "@/lib/date-valid"
 import { prepareSlipImage } from "@/lib/slip-image"
@@ -28,6 +29,9 @@ type Props = {
   initialType?: "expense" | "income"
   initialDate?: string | null
   initialKind?: "saving" | null
+  // จากการแตะซองบนหน้าแรก: เลือกซอง + ตั้งชื่อรายการเป็นชื่อซอง
+  initialEnvelopeId?: string | null
+  initialEnvelopeName?: string | null
 }
 
 // รับเฉพาะตัวเลขกับจุดทศนิยม 1 จุด, ทศนิยมไม่เกิน 2 ตำแหน่ง
@@ -40,7 +44,7 @@ function sanitizeAmount(raw: string): string {
   return `${intPart}.${decPart}`
 }
 
-export default function QuickAddModal({ open, onClose, mode, categories, cycles, initialAmount, initialType, initialDate, initialKind }: Props) {
+export default function QuickAddModal({ open, onClose, mode, categories, cycles, initialAmount, initialType, initialDate, initialKind, initialEnvelopeId, initialEnvelopeName }: Props) {
   const [name, setName] = useState("")
   const [amount, setAmount] = useState("")
   const [date, setDate] = useState(todayLocal())
@@ -68,9 +72,16 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   const [showAllCategories, setShowAllCategories] = useState(false)
   const [categorySearch, setCategorySearch] = useState("")
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false)
+  const [creatingCategory, setCreatingCategory] = useState(false)
+  const createReqRef = useRef(0)
+  // หมวดที่เพิ่งสร้างในฟอร์มนี้ — แสดงทันทีก่อน Sidebar โหลดหมวดใหม่มาให้
+  const [extraCategories, setExtraCategories] = useState<Category[]>([])
   const [categoryUsage, setCategoryUsage] = useState<{ category: string; type: string }[]>([])
 
   const [kind, setKind] = useState<FormKind>("regular")
+  // ซองเงินที่ใช้งานอยู่ (โหลดตอนเปิดฟอร์ม; error = ซ่อนแถวซอง) และซองที่เลือก ("" = ไม่ใช้ซอง)
+  const [envelopes, setEnvelopes] = useState<{ id: string; name: string }[]>([])
+  const [envelopeId, setEnvelopeId] = useState("")
   const withdrawWarning = useWithdrawWarning({ open, type, kind, amount: Number(amount) })
 
   type RecentTx = { name: string | null; amount: number | string; type: string; date: string; category: string | null; kind?: string | null }
@@ -78,6 +89,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   // กดค้างบนรายการบ่อย: timer + ธงบอกว่ากดค้างครบแล้ว (กัน click ตามมาบันทึก)
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressed = useRef(false)
+  const savingRef = useRef(false)
 
   useEffect(() => {
     if (!open || mode !== "full") return
@@ -125,11 +137,46 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     return () => { cancelled = true }
   }, [open])
 
+  // ซองเงิน: โหลดตอนเปิดฟอร์ม ถ้า error ก็แค่ไม่แสดงแถวซอง
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    const loadEnvelopes = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user || cancelled) return
+      const { data, error } = await supabase
+        .from("envelopes")
+        .select("id, name")
+        .eq("user_id", user.id)
+        .is("archived_at", null)
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: true })
+      if (cancelled) return
+      if (error) {
+        setEnvelopes([])
+        return
+      }
+      setEnvelopes((data || []) as { id: string; name: string }[])
+    }
+    loadEnvelopes()
+    return () => { cancelled = true }
+  }, [open])
+
+  // ซองใช้ได้เฉพาะรายจ่ายปกติ (DB check ห้ามซองคู่กับประเภทอื่น) -> เปลี่ยนไปประเภทอื่นแล้วล้างซอง
+  useEffect(() => {
+    if (envelopeId && (type !== "expense" || kind !== "regular")) setEnvelopeId("")
+  }, [type, kind, envelopeId])
+
   // เปิดพร้อมค่าเริ่มต้น -> ไปแท็บฟอร์ม ใส่ประเภท/จำนวนให้ (ไม่ focus อะไร)
   useEffect(() => {
     if (!open) return
-    if (initialType === undefined && (initialAmount === undefined || initialAmount === null) && !initialDate && !initialKind) return
+    if (initialType === undefined && (initialAmount === undefined || initialAmount === null) && !initialDate && !initialKind && !initialEnvelopeId) return
     setInputMode("form")
+    if (initialEnvelopeId) {
+      setEnvelopeId(initialEnvelopeId)
+      setName(initialEnvelopeName ?? "")
+      setKind("regular")
+    }
     if (initialType) setType(initialType)
     if (initialKind) setKind(initialKind)
     if (initialDate) {
@@ -137,7 +184,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       if (initialDate !== todayLocal()) setShowDetails(true)
     }
     if (initialAmount !== undefined && initialAmount !== null) setAmount(sanitizeAmount(String(initialAmount)))
-  }, [open, initialAmount, initialType, initialDate, initialKind])
+  }, [open, initialAmount, initialType, initialDate, initialKind, initialEnvelopeId, initialEnvelopeName])
 
   // ยกเลิกการสแกนที่ค้างอยู่ ผลที่ตอบกลับมาทีหลังจะถูกทิ้ง
   const cancelSlip = useCallback(() => {
@@ -164,10 +211,13 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     setName(""); setAmount(""); setDate(todayLocal())
     setType("expense"); setCategory(""); setCycleId("")
     setKind("regular")
+    setEnvelopeId(""); setEnvelopes([])
     setInputMode("form"); setAiText(""); setAiError(""); setShowAllCategories(false)
     setShowDetails(false)
     setRecentTx([])
     setCategorySearch(""); setCategoryDropdownOpen(false)
+    setExtraCategories([]); setCreatingCategory(false)
+    createReqRef.current += 1
     cancelSlip(); setSlipError(""); setAmountHint(""); setDateHint("")
   }, [open, cancelSlip])
 
@@ -187,6 +237,11 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     return new Date(y, m - 1, d).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" })
   })()
   const detailsSummary = [dateSummary, mode === "full" && category ? category : ""].filter(Boolean).join(" · ")
+
+  // ซองที่จะบันทึกจริง: ต้องเป็นรายจ่ายปกติ และซองยังใช้งานอยู่ในรายการที่โหลดมา
+  const effectiveEnvelopeId: string =
+    type === "expense" && kind === "regular" && envelopes.some(e => e.id === envelopeId) ? envelopeId : ""
+  const showEnvelopeRow = type === "expense" && kind === "regular" && envelopes.length > 0
 
   const frequentItems: TopItem[] = topItems(recentTx, type, todayLocal())
 
@@ -216,7 +271,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       longPressed.current = false
       return
     }
-    if (loading) return
+    if (loading || savingRef.current) return
+    savingRef.current = true
+    try {
     setLoading(true)
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) {
@@ -254,9 +311,31 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         showToast("ยกเลิกแล้ว")
       },
     })
+    } finally {
+      savingRef.current = false
+    }
   }
 
-  const categoriesForType = categories.filter(c => !c.type || c.type === type)
+  const allCategories: Category[] = [
+    ...categories,
+    ...extraCategories.filter(x => !categories.some(c => c.id === x.id)),
+  ]
+  const categoriesForType = allCategories.filter(c => !c.type || c.type === type)
+
+  // สลับรายจ่าย/รายรับด้วยมือ: ถ้าหมวดที่เลือกอยู่เป็นของอีกประเภท ให้ล้างหมวดทิ้ง
+  const switchType = (next: "expense" | "income") => {
+    if (next === type) return
+    setType(next)
+    if (next === "income" && kind === "bill_payment") setKind("regular")
+    if (category) {
+      const known = allCategories.some(c => c.name === category)
+      const validForNext = allCategories.some(c => c.name === category && (!c.type || c.type === next))
+      if (known && !validForNext) {
+        setCategory("")
+        setCategorySearch("")
+      }
+    }
+  }
 
   const topCategories = (() => {
     const counts = new Map<string, number>()
@@ -271,6 +350,54 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   const filteredCategories = categoriesForType.filter(c =>
     c.name.toLowerCase().includes(categorySearch.toLowerCase())
   )
+
+  const trimmedSearch = categorySearch.trim()
+  const canCreateCategory =
+    trimmedSearch !== "" &&
+    !categoriesForType.some(c => c.name.trim().toLowerCase() === trimmedSearch.toLowerCase())
+
+  const handleCreateCategory = async () => {
+    if (creatingCategory || !trimmedSearch) return
+    createReqRef.current += 1
+    const myId = createReqRef.current
+    setCreatingCategory(true)
+    const newName = trimmedSearch
+    const { data: { user } } = await supabase.auth.getUser()
+    if (myId !== createReqRef.current) return
+    if (!user) {
+      showToast("สร้างหมวดไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+      setCreatingCategory(false)
+      return
+    }
+    const { data, error } = await supabase
+      .from("categories")
+      .insert({
+        user_id: user.id,
+        name: newName,
+        type,
+        color: CATEGORY_COLORS[allCategories.length % CATEGORY_COLORS.length],
+        icon: "",
+      })
+      .select()
+      .single()
+    if (myId !== createReqRef.current) {
+      // ปิดฟอร์ม/มีคำขอใหม่ระหว่างรอ — ถ้าสร้างสำเร็จให้ Sidebar โหลดใหม่ แต่ไม่เลือก/ไม่ toast
+      if (!error && data) window.dispatchEvent(new CustomEvent("categoriesChanged"))
+      return
+    }
+    if (error || !data) {
+      showToast("สร้างหมวดไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+      setCreatingCategory(false)
+      return
+    }
+    setExtraCategories(prev => [...prev, data as Category])
+    setCategory(newName)
+    setCategorySearch(newName)
+    setCategoryDropdownOpen(false)
+    window.dispatchEvent(new CustomEvent("categoriesChanged"))
+    showToast(`สร้างหมวด "${newName}" แล้ว`)
+    setCreatingCategory(false)
+  }
 
   const handleParseAI = async () => {
     if (!aiText.trim()) return
@@ -391,6 +518,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
 
   const handleSave = async () => {
     if (!Number.isFinite(amountNum) || amountNum <= 0 || !date) return
+    if (savingRef.current) return
+    savingRef.current = true
+    try {
     setLoading(true)
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) {
@@ -406,6 +536,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       category: category || null,
       cycle_id: cycleId || null,
       kind: type === "income" && kind === "bill_payment" ? "regular" : kind,
+      // ไม่ใช้ซอง = ไม่ส่งคอลัมน์นี้ (insert เหมือนเดิม)
+      ...(effectiveEnvelopeId ? { envelope_id: effectiveEnvelopeId } : {}),
     })
     if (error) {
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
@@ -416,6 +548,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     setLoading(false)
     onClose()
     showToast("บันทึกสำเร็จ")
+    } finally {
+      savingRef.current = false
+    }
   }
 
   return (
@@ -517,11 +652,11 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         {inputMode === "form" && (
           <div className="px-6 pb-6 flex flex-col gap-3">
             <div className="flex gap-3">
-              <button onClick={() => { setType("expense") }}
+              <button onClick={() => switchType("expense")}
                 className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors ${type === "expense" ? "bg-[#D85A30] text-white border-[#D85A30]" : "border-gray-200 text-gray-600"}`}>
                 รายจ่าย
               </button>
-              <button onClick={() => { setType("income"); if (kind === "bill_payment") setKind("regular") }}
+              <button onClick={() => switchType("income")}
                 className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors ${type === "income" ? "bg-[#1D9E75] text-white border-[#1D9E75]" : "border-gray-200 text-gray-600"}`}>
                 รายรับ
               </button>
@@ -555,6 +690,33 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
             >
               {loading ? "กำลังบันทึก..." : "บันทึก"}
             </button>
+
+            {showEnvelopeRow && (
+              <div>
+                <p className="text-xs text-gray-500 mb-1 flex items-center gap-1"><Mail size={12} /> ซองเงิน</p>
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="ซองเงิน">
+                  {[{ id: "", name: "ไม่ใช้ซอง" }, ...envelopes].map(e => {
+                    const selected = effectiveEnvelopeId === e.id
+                    return (
+                      <button
+                        key={e.id || "none"}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setEnvelopeId(e.id)}
+                        className={`inline-flex items-center px-3 py-1.5 rounded-full border text-[0.875rem] max-w-full ${
+                          selected
+                            ? "bg-[#378ADD] border-[#378ADD] text-white"
+                            : "bg-white border-gray-200 text-gray-600"
+                        }`}
+                      >
+                        <span className="truncate">{e.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
 
             {frequentItems.length > 0 && (
               <div className="flex flex-col gap-1.5">
@@ -626,6 +788,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                     </button>
                   ))}
                   <button
+                    type="button"
+                    aria-label="ค้นหาหรือเพิ่มหมวดหมู่"
                     onClick={() => {
                       setShowAllCategories(v => !v)
                       setCategorySearch(category)
@@ -639,16 +803,17 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                   <div className="relative">
                     <input
                       type="text"
+                      disabled={creatingCategory}
                       value={categorySearch}
                       onChange={e => { setCategorySearch(e.target.value); setCategoryDropdownOpen(true); if (category) setCategory("") }}
                       onFocus={() => setCategoryDropdownOpen(true)}
                       onBlur={() => setTimeout(() => setCategoryDropdownOpen(false), 150)}
-                      placeholder="พิมพ์ค้นหาหมวดหมู่..."
+                      placeholder="ค้นหา หรือพิมพ์ชื่อหมวดใหม่..."
                       className="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9E75] text-gray-800"
                     />
                     {categoryDropdownOpen && (
                       <div className="absolute z-10 mt-1 w-full max-h-48 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg">
-                        {filteredCategories.length === 0 ? (
+                        {filteredCategories.length === 0 && !canCreateCategory ? (
                           <p className="px-3 py-2 text-sm text-gray-400">ไม่พบหมวดหมู่</p>
                         ) : (
                           filteredCategories.map(c => (
@@ -667,6 +832,18 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                               <span>{c.name}</span>
                             </button>
                           ))
+                        )}
+                        {canCreateCategory && (
+                          <button
+                            type="button"
+                            disabled={creatingCategory}
+                            onMouseDown={e => e.preventDefault()}
+                            onClick={handleCreateCategory}
+                            className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-50 flex items-center gap-2 text-[#1D9E75] font-medium disabled:opacity-60 ${filteredCategories.length > 0 ? "border-t border-gray-100" : ""}`}
+                          >
+                            {creatingCategory ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
+                            <span>สร้างหมวด &quot;{trimmedSearch}&quot;</span>
+                          </button>
                         )}
                       </div>
                     )}

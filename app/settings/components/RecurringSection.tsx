@@ -6,6 +6,7 @@ import { User, Building2, AlertTriangle, CircleCheck, X } from "lucide-react"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { showToast } from "@/app/components/Toast"
 import { processDueRecurring, firstNextDate, todayLocal, type CreatedLog } from "@/lib/recurring"
+import { formatAmount } from "@/lib/daily-budget"
 
 type Recurring = {
   id: string
@@ -100,6 +101,11 @@ export default function RecurringSection() {
 
   const saveItem = async () => {
     if (!name || !amount) return
+    const n = Number(amount)
+    if (!Number.isFinite(n) || n <= 0) {
+      showToast("จำนวนเงินต้องมากกว่า 0", "error")
+      return
+    }
     setLoading(true)
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
@@ -183,7 +189,7 @@ export default function RecurringSection() {
             <div key={i} className="flex justify-between text-xs text-gray-600 py-1 border-t border-green-100">
               <span>{log.date} — {log.name}</span>
               <span className={log.type === "income" ? "text-[#1D9E75]" : "text-[#D85A30]"}>
-                {log.type === "income" ? "+" : "-"}฿{Number(log.amount).toLocaleString()}
+                {log.type === "income" ? "+" : "-"}฿{formatAmount(Number(log.amount))}
               </span>
             </div>
           ))}
@@ -221,7 +227,7 @@ export default function RecurringSection() {
         <div className="bg-white rounded-xl p-4 shadow-sm">
           <p className="text-xs text-gray-500 mb-1">ผลต่อเดือน</p>
           <p className={`text-xl font-bold ${totalMonthly >= 0 ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
-            {totalMonthly >= 0 ? "+" : ""}฿{totalMonthly.toLocaleString()}
+            {totalMonthly >= 0 ? "+" : "-"}฿{formatAmount(Math.abs(totalMonthly))}
           </p>
         </div>
         <div className="bg-white rounded-xl p-4 shadow-sm">
@@ -252,7 +258,7 @@ export default function RecurringSection() {
               </div>
               <div className="flex items-center gap-3">
                 <p className={`text-sm font-semibold ${item.type === "income" ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
-                  {item.type === "income" ? "+" : "-"}฿{Number(item.amount).toLocaleString()}
+                  {item.type === "income" ? "+" : "-"}฿{formatAmount(Number(item.amount))}
                 </p>
                 <button onClick={() => toggleActive(item)} className="text-xs text-gray-400 hover:text-[#D85A30]">หยุด</button>
                 <button onClick={() => openEdit(item)} className="text-xs text-[#378ADD] hover:underline">แก้ไข</button>
@@ -279,7 +285,7 @@ export default function RecurringSection() {
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                <p className="text-sm text-gray-400">฿{Number(item.amount).toLocaleString()}</p>
+                <p className="text-sm text-gray-400">฿{formatAmount(Number(item.amount))}</p>
                 <button onClick={() => toggleActive(item)} className="text-xs text-[#1D9E75] hover:underline">เปิดอีกครั้ง</button>
                 <button onClick={() => deleteItem(item.id)} className="text-xs text-[#D85A30] hover:underline">ลบ</button>
               </div>

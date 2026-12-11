@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { supabase } from "@/lib/supabase"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
-import { Lightbulb, Scale, X, Wallet, TriangleAlert, RefreshCw, Eye, EyeOff, PiggyBank } from "lucide-react"
+import { Lightbulb, Scale, X, Wallet, TriangleAlert, RefreshCw, Eye, EyeOff, PiggyBank, Mail } from "lucide-react"
 import AdjustBalanceModal from "@/app/components/AdjustBalanceModal"
 import CarryOverModal from "@/app/components/CarryOverModal"
 import { getPeriodTransition, type CarryoverPref, type PeriodTransition } from "@/lib/period-transition"
@@ -12,16 +12,29 @@ import { showToast } from "@/app/components/Toast"
 import { pickActiveOpening } from "@/lib/opening-balance"
 import CategoryIcon from "@/app/components/CategoryIcon"
 import KindBadge from "@/app/components/KindBadge"
-import { pickInsight, formatMoney, formatThaiShortDate } from "@/lib/daily-budget"
+import { pickInsight, formatMoney, formatAmount, formatThaiShortDate } from "@/lib/daily-budget"
 import { todayInBangkok, addDays, getNextIncomeDate, getPreviousIncomeDate, type IncomeSourceSchedule } from "@/lib/income-schedule"
 import { calcSpendable, getCurrentPeriod, toLegacyBudget } from "@/lib/spendable"
 import { calcCarryIn } from "@/lib/period-carry-in"
 import { summarizePeriod } from "@/lib/period-summary"
 import { isSavingKind, computeSavingsTotals } from "@/lib/savings"
-import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend
-} from "recharts"
+import type { EnvelopeRow } from "@/lib/envelopes"
+import dynamic from "next/dynamic"
+
+// กราฟอยู่ล่างหน้า โหลดทีหลังเพื่อให้หน้าแรกเร็วขึ้น (จองความสูง 220 ไว้ไม่ให้เลย์เอาต์ขยับ)
+const chartPlaceholder = () => <div style={{ height: 220 }} />
+const MonthlyBarChart = dynamic(
+  () => import("@/app/components/DashboardCharts").then((m) => m.MonthlyBarChart),
+  { ssr: false, loading: chartPlaceholder }
+)
+const CategoryDonutChart = dynamic(
+  () => import("@/app/components/DashboardCharts").then((m) => m.CategoryDonutChart),
+  { ssr: false, loading: chartPlaceholder }
+)
+const CategoryColumnChart = dynamic(
+  () => import("@/app/components/DashboardCharts").then((m) => m.CategoryColumnChart),
+  { ssr: false, loading: chartPlaceholder }
+)
 
 type Transaction = {
   id: string
@@ -31,6 +44,7 @@ type Transaction = {
   type: string
   category: string
   kind?: string | null
+  envelope_id?: string | null
 }
 
 type PayCycle = {
@@ -139,9 +153,9 @@ function calcFinancialScore(
   return { score: Math.max(0, Math.min(100, score)), details }
 }
 
-// แสดงเงินแบบมีเครื่องหมาย: ติดลบ -> -฿X, ใกล้ 0 (< 0.5) -> ฿0
+// แสดงเงินแบบมีเครื่องหมาย: ติดลบ -> -฿X, ใกล้ 0 (< 0.5) -> ฿0 ให้ตรงกับ roundZero ในสูตร
 const signedMoney = (x: number): string =>
-  Math.abs(x) < 0.5 ? "฿0" : x < 0 ? `-฿${formatMoney(Math.abs(x))}` : `฿${formatMoney(x)}`
+  Math.abs(x) < 0.5 ? "฿0" : x < 0 ? `-฿${formatAmount(Math.abs(x))}` : `฿${formatAmount(x)}`
 
 const getScoreColor = (score: number) => {
   if (score >= 80) return { text: "text-[#1D9E75]", label: "ยอดเยี่ยม" }
@@ -163,6 +177,8 @@ export default function Dashboard() {
   const [openingLoaded, setOpeningLoaded] = useState(false)
   const [openingError, setOpeningError] = useState(false)
   const [dataError, setDataError] = useState(false)
+  const [envelopeRows, setEnvelopeRows] = useState<EnvelopeRow[]>([])
+  const [envelopesLoaded, setEnvelopesLoaded] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [adjustOpen, setAdjustOpen] = useState(false)
   const [dismissedId, setDismissedId] = useState<string | null>(null)
@@ -297,7 +313,7 @@ export default function Dashboard() {
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
-      const [txRes, cycleRes, assetRes, liabRes, catRes, srcRes, profRes] = await Promise.all([
+      const [txRes, cycleRes, assetRes, liabRes, catRes, srcRes, profRes, envRes] = await Promise.all([
         supabase.from("transactions").select("*").eq("user_id", user.id).order("date", { ascending: false }),
         supabase.from("pay_cycles").select("*").eq("user_id", user.id),
         supabase.from("assets").select("*").eq("user_id", user.id),
@@ -305,8 +321,9 @@ export default function Dashboard() {
         supabase.from("categories").select("name, icon, color").eq("user_id", user.id),
         supabase.from("income_sources").select("schedule_type, monthly_days, amount").eq("user_id", user.id),
         supabase.from("financial_profile").select("target_date, carryover_pref, last_period_decided, income_prompt_dismissed").eq("user_id", user.id).maybeSingle(),
+        supabase.from("envelopes").select("id, name, amount, sort_order").eq("user_id", user.id).is("archived_at", null).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
       ])
-      if (txRes.error || cycleRes.error || assetRes.error || liabRes.error || catRes.error || srcRes.error || profRes.error) {
+      if (txRes.error || cycleRes.error || assetRes.error || liabRes.error || catRes.error || srcRes.error || profRes.error || envRes.error) {
         // โหลดไม่ครบ -> ไม่ทับข้อมูลเดิมด้วยค่าว่าง และไม่คำนวณยอดจากข้อมูลไม่ครบ
         showToast("โหลดข้อมูลไม่สำเร็จ", "error")
         setDataError(true)
@@ -325,6 +342,13 @@ export default function Dashboard() {
       setAssets(assetRes.data || [])
       setLiabilities(liabRes.data || [])
       setCategories((catRes.data || []) as CategoryInfo[])
+      setEnvelopeRows((envRes.data || []).map((r) => ({
+        id: r.id as string,
+        name: r.name as string,
+        amount: Number(r.amount),
+        sort_order: r.sort_order === null || r.sort_order === undefined ? null : Number(r.sort_order),
+      })))
+      setEnvelopesLoaded(true)
       setDataError(false)
     } catch {
       showToast("โหลดข้อมูลไม่สำเร็จ", "error")
@@ -360,6 +384,10 @@ export default function Dashboard() {
         opening: { amount: activeOpening.amount, opening_date: activeOpening.opening_date },
         transactions,
         nextIncomeDate: next.date,
+        // ไม่มีซอง = เรียกเหมือนเดิมทุกอย่าง
+        ...(envelopeRows.length > 0
+          ? { envelopes: envelopeRows.map((e) => ({ id: e.id, name: e.name, amount: e.amount })), periodStart: period.start }
+          : {}),
       })
     : null
   // ยอดรอบนี้เป็น 0 พอดี (เช่น ขึ้นรอบใหม่แบบไม่ยกยอด) ไม่ใช่ใช้เกิน → แสดงเป็นข้อมูล ไม่ใช่ความผิดพลาด
@@ -691,7 +719,7 @@ export default function Dashboard() {
         <div className="bg-white rounded-xl p-4 shadow-sm mb-3 md:mb-4 flex items-start gap-3">
           <TriangleAlert size={18} className="text-[#D85A30] shrink-0 mt-0.5" />
           <p className="flex-1 text-sm text-gray-700">
-            รอบก่อนติดลบ ฿{formatMoney(Math.abs(activeOpening.leftover))} อาจลืมจดรายรับ
+            รอบก่อนติดลบ ฿{formatAmount(Math.abs(activeOpening.leftover))} อาจลืมจดรายรับ
           </p>
           <button
             type="button"
@@ -780,7 +808,7 @@ export default function Dashboard() {
               <>
                 <p className="text-sm opacity-90">ใช้เกินไปแล้ว</p>
                 <p className="text-[2.5rem] tabular-nums leading-tight font-bold mt-1">
-                  {`฿${formatMoney(spend.overBy)}`}
+                  {`฿${formatAmount(spend.overBy)}`}
                 </p>
                 <p className="text-sm opacity-90 mt-3">ถ้าตัวเลขไม่ตรงกับเงินจริง กด ปรับยอดเงิน ได้</p>
               </>
@@ -797,17 +825,17 @@ export default function Dashboard() {
                 <div className="h-2 rounded-full bg-white transition-all" style={{ width: `${spentPct}%` }} />
               </div>
               <p className="text-sm mt-3">
-                วันนี้ใช้ไป <span className="font-semibold tabular-nums">฿{formatMoney(spend.todayExpense)}</span>
+                วันนี้ใช้ไป <span className="font-semibold tabular-nums">฿{formatAmount(spend.todayExpense)}</span>
                 {" "}จาก <span className="font-semibold tabular-nums">฿{formatMoney(Math.max(0, spend.todayBudget))}</span>
               </p>
               {spend.todayBillPayments > 0 && (
                 <p className="text-xs opacity-90 mt-1">
-                  จ่ายบิลวันนี้ <span className="font-semibold tabular-nums">฿{formatMoney(spend.todayBillPayments)}</span> (ไม่นับในใช้ไป)
+                  จ่ายบิลวันนี้ <span className="font-semibold tabular-nums">฿{formatAmount(spend.todayBillPayments)}</span> (ไม่นับในใช้ไป)
                 </p>
               )}
               {spend.todaySavingDeposits > 0 && (
                 <p className="text-xs opacity-90 mt-1">
-                  เก็บเงิน/ลงทุนวันนี้ <span className="font-semibold tabular-nums">฿{formatMoney(spend.todaySavingDeposits)}</span> (ไม่นับในใช้ไป)
+                  เก็บเงิน/ลงทุนวันนี้ <span className="font-semibold tabular-nums">฿{formatAmount(spend.todaySavingDeposits)}</span> (ไม่นับในใช้ไป)
                 </p>
               )}
               <p className="text-sm opacity-90 mt-1">
@@ -828,7 +856,7 @@ export default function Dashboard() {
           {spend && activeOpening && activeOpening.source === "carryover" && activeOpening.leftover !== null && activeOpening.leftover > 0 && activeOpening.opening_date === period.start && (
             <p className="text-xs opacity-90 mt-3">
               เหลือจากรอบที่แล้ว ({formatThaiShortDate(activeOpening.leftover_from ?? prevStart)} – {formatThaiShortDate(prevEnd)}){" "}
-              <span className="font-semibold tabular-nums">฿{formatMoney(activeOpening.leftover)}</span>
+              <span className="font-semibold tabular-nums">฿{formatAmount(activeOpening.leftover)}</span>
             </p>
           )}
           {activeOpening && (
@@ -871,7 +899,7 @@ export default function Dashboard() {
         ].map((card) => (
           <div key={card.label} className="bg-white rounded-xl p-3 md:p-4 shadow-sm">
             <p className="text-xs text-gray-500 mb-1">{card.label}</p>
-            <p className={`text-lg md:text-xl font-bold tabular-nums ${card.color}`}>฿{formatMoney(card.value)}</p>
+            <p className={`text-lg md:text-xl font-bold tabular-nums ${card.color}`}>฿{formatAmount(card.value)}</p>
             {card.pct !== null && (
               <p className={`text-xs mt-1 ${Number(card.pct) >= 0 ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
                 {Number(card.pct) >= 0 ? "▲" : "▼"} {Math.abs(Number(card.pct))}% จากรอบก่อน
@@ -884,11 +912,49 @@ export default function Dashboard() {
             <p className="text-xs text-gray-500">คงเหลือรอบนี้</p>
             <p className={`text-lg md:text-xl font-bold tabular-nums ${spend.balanceNow < -0.5 ? "text-[#D85A30]" : "text-gray-800"}`}>{signedMoney(spend.balanceNow)}</p>
             {carryIn !== null && carryIn > 0.5 && (
-              <p className="text-xs text-gray-400 mt-0.5">ยกมา <span className="tabular-nums">฿{formatMoney(carryIn)}</span></p>
+              <p className="text-xs text-gray-400 mt-0.5">ยกมา <span className="tabular-nums">฿{formatAmount(carryIn)}</span></p>
             )}
           </div>
         )}
       </div>
+
+      {/* ซองเงิน: มีซอง = การ์ดรายซอง, ไม่มีซอง = ลิงก์เล็กๆ ชวนแบ่งซอง */}
+      {spend && spend.envelopes.length > 0 && (
+        <div className="bg-white rounded-xl p-3 md:p-4 shadow-sm mb-3 md:mb-4">
+          <div className="flex items-center gap-1.5 mb-2">
+            <Mail size={16} className="text-[#378ADD] shrink-0" />
+            <p className="text-xs text-gray-500">ซองเงิน</p>
+          </div>
+          <div className="flex flex-col gap-1">
+            {spend.envelopes.map((e) => {
+              const pct = e.allocation > 0 ? Math.min(100, Math.max(0, (e.remaining / e.allocation) * 100)) : 0
+              const over = e.overBy >= 0.5
+              return (
+                <button
+                  key={e.id}
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent("openQuickAdd", { detail: { amount: null, type: "expense", envelopeId: e.id, envelopeName: e.name } }))}
+                  className="w-full text-left rounded-lg px-2 py-2 hover:bg-gray-50 transition-colors"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-sm text-gray-800 truncate">{e.name}</span>
+                    <span className={`text-sm font-semibold tabular-nums shrink-0 ${over ? "text-[#D85A30]" : "text-gray-800"}`}>฿{formatAmount(e.remaining)}</span>
+                  </div>
+                  <div className="h-1.5 bg-gray-100 rounded-full mt-1.5" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+                    <div className={`h-1.5 rounded-full ${over ? "bg-[#D85A30]" : "bg-[#1D9E75]"}`} style={{ width: `${pct}%` }} />
+                  </div>
+                  {over && <p className="text-xs text-[#D85A30] mt-1">ซอง {e.name} เกินไป ฿{formatAmount(e.overBy)}</p>}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+      {spend && envelopesLoaded && envelopeRows.length === 0 && (
+        <div className="mb-3 md:mb-4 -mt-1">
+          <Link href="/settings?tab=envelopes" className="text-xs text-[#378ADD] hover:underline">แบ่งเงินเป็นซอง</Link>
+        </div>
+      )}
 
       {/* เงินเก็บและเงินลงทุน (แตะการ์ด = เปิดฟอร์มจดเงินเก็บ, ปุ่มตา = ซ่อน/แสดงยอด) */}
       {showSavingsCard && (
@@ -920,11 +986,11 @@ export default function Dashboard() {
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0">
               <p className="text-xs text-gray-500">เงินเก็บ</p>
-              <p className="text-lg md:text-xl font-bold tabular-nums text-gray-800 truncate">{hideSaving ? "฿••••" : `฿${formatMoney(savingsTotals.saving)}`}</p>
+              <p className="text-lg md:text-xl font-bold tabular-nums text-gray-800 truncate">{hideSaving ? "฿••••" : `฿${formatAmount(savingsTotals.saving)}`}</p>
             </div>
             <div className="min-w-0">
               <p className="text-xs text-gray-500">เงินลงทุน</p>
-              <p className="text-lg md:text-xl font-bold tabular-nums text-gray-800 truncate">{hideSaving ? "฿••••" : `฿${formatMoney(savingsTotals.investment)}`}</p>
+              <p className="text-lg md:text-xl font-bold tabular-nums text-gray-800 truncate">{hideSaving ? "฿••••" : `฿${formatAmount(savingsTotals.investment)}`}</p>
             </div>
           </div>
         </div>
@@ -952,7 +1018,7 @@ export default function Dashboard() {
                     {t.category && <p className="text-xs text-gray-400 truncate">{t.category}</p>}
                   </div>
                   <p className={`text-sm font-semibold tabular-nums ${t.type === "income" ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
-                    {t.type === "income" ? "+" : "-"}฿{formatMoney(Number(t.amount))}
+                    {t.type === "income" ? "+" : "-"}฿{formatAmount(Number(t.amount))}
                   </p>
                 </div>
               )
@@ -1008,15 +1074,7 @@ export default function Dashboard() {
       {/* กราฟย้อนหลัง 6 เดือน */}
       <div className="bg-white rounded-xl p-4 md:p-5 shadow-sm mb-6">
         <h2 className="text-sm font-semibold text-gray-700 mb-4">รายรับ vs รายจ่าย ย้อนหลัง 6 เดือน</h2>
-        <ResponsiveContainer width="100%" height={220}>
-          <BarChart data={last6Months} barGap={4}>
-            <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-            <YAxis tick={{ fontSize: 11 }} />
-            <Tooltip formatter={(v) => `฿${Number(v ?? 0).toLocaleString()}`} />
-            <Bar dataKey="income" name="รายรับ" fill="#1D9E75" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="expense" name="รายจ่าย" fill="#D85A30" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
+        <MonthlyBarChart data={last6Months} />
       </div>
 
               {/* กราฟรายจ่ายแบ่งหมวด */}
@@ -1044,7 +1102,7 @@ export default function Dashboard() {
                   {expenseByCategory.map((c, i) => (
                     <div key={c.name}>
                       <div className="flex justify-between text-xs text-gray-600 mb-1">
-                        <span>{c.name}</span><span>฿{c.value.toLocaleString()}</span>
+                        <span>{c.name}</span><span>฿{formatAmount(c.value)}</span>
                       </div>
                       <div className="h-2 bg-gray-100 rounded-full">
                         <div className="h-2 rounded-full" style={{ width: `${(c.value / totalExpenseForPct) * 100}%`, backgroundColor: COLORS[i % COLORS.length] }} />
@@ -1054,27 +1112,10 @@ export default function Dashboard() {
                 </div>
               )}
               {chartMode === "donut" && (
-                <ResponsiveContainer width="100%" height={220}>
-                  <PieChart>
-                    <Pie data={expenseByCategory} cx="50%" cy="50%" innerRadius={60} outerRadius={90} dataKey="value">
-                      {expenseByCategory.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                    </Pie>
-                    <Legend />
-                    <Tooltip formatter={(v) => `฿${Number(v ?? 0).toLocaleString()}`} />
-                  </PieChart>
-                </ResponsiveContainer>
+                <CategoryDonutChart data={expenseByCategory} colors={COLORS} />
               )}
               {chartMode === "column" && (
-                <ResponsiveContainer width="100%" height={220}>
-                  <BarChart data={expenseByCategory}>
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip formatter={(v) => `฿${Number(v ?? 0).toLocaleString()}`} />
-                    <Bar dataKey="value" radius={[4, 4, 0, 0]}>
-                      {expenseByCategory.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+                <CategoryColumnChart data={expenseByCategory} colors={COLORS} />
               )}
               {chartMode === "table" && (
                 <table className="w-full text-sm">
@@ -1092,7 +1133,7 @@ export default function Dashboard() {
                           <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
                           {c.name}
                         </td>
-                        <td className="py-2 text-right">฿{c.value.toLocaleString()}</td>
+                        <td className="py-2 text-right">฿{formatAmount(c.value)}</td>
                         <td className="py-2 text-right text-gray-500">{((c.value / totalExpenseForPct) * 100).toFixed(1)}%</td>
                       </tr>
                     ))}
@@ -1138,9 +1179,9 @@ export default function Dashboard() {
                         </span>
                       </td>
                       <td className={`px-4 py-3 font-semibold ${t.type === "income" ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
-                        {t.type === "income" ? "+" : "-"}฿{Number(t.amount).toLocaleString()}
+                        {t.type === "income" ? "+" : "-"}฿{formatAmount(Number(t.amount))}
                       </td>
-                      <td className="px-4 py-3 text-gray-700">฿{t.balance.toLocaleString()}</td>
+                      <td className="px-4 py-3 text-gray-700">{t.balance < 0 ? "-" : ""}฿{formatAmount(Math.abs(t.balance))}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1157,9 +1198,9 @@ export default function Dashboard() {
                   </div>
                   <div className="text-right ml-3">
                     <p className={`text-sm font-semibold ${t.type === "income" ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
-                      {t.type === "income" ? "+" : "-"}฿{Number(t.amount).toLocaleString()}
+                      {t.type === "income" ? "+" : "-"}฿{formatAmount(Number(t.amount))}
                     </p>
-                    <p className="text-xs text-gray-400">คงเหลือ ฿{t.balance.toLocaleString()}</p>
+                    <p className="text-xs text-gray-400">คงเหลือ {t.balance < 0 ? "-" : ""}฿{formatAmount(Math.abs(t.balance))}</p>
                   </div>
                 </div>
               ))}

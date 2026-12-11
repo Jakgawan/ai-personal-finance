@@ -44,9 +44,9 @@ const VISION_PROMPT = `ดูรูปสลิปหรือใบเสร็
 
 async function callGemini(parts: unknown[]): Promise<{ status: number; body: unknown }> {
   try {
-    const response = await fetch(`${GEMINI_URL}?key=${process.env.GEMINI_API_KEY}`, {
+    const response = await fetch(GEMINI_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY ?? "" },
       body: JSON.stringify({
         contents: [{ parts }],
         generationConfig: { responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA },
