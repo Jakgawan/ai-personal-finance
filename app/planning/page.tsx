@@ -6,6 +6,7 @@ import React from "react"
 import { ClipboardList, BarChart2, Copy, Trash2, ChevronLeft, ChevronRight, X, ArrowRight } from "lucide-react"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { showToast } from "@/app/components/Toast"
+import { formatAmount } from "@/lib/daily-budget"
 
 type PlanItem = {
   id: string
@@ -331,7 +332,7 @@ const doResetMonth = async () => {
     if (!firstMonth) return
     const firstValue = item.monthly_amount[firstMonth]
     setConfirmState({
-      message: `fill ฿${firstValue.toLocaleString()} ไปทุกเดือนที่ยังว่างอยู่?`,
+      message: `fill ฿${formatAmount(firstValue)} ไปทุกเดือนที่ยังว่างอยู่?`,
       onConfirm: async () => {
         setConfirmState(null)
         const updated = { ...item.monthly_amount }
@@ -527,7 +528,7 @@ const doResetMonth = async () => {
           return (
             <div key={sec.key} className="bg-white rounded-xl p-4 shadow-sm">
               <p className="text-xs text-gray-500 mb-1">{sec.label}</p>
-              <p className="text-xl font-bold text-gray-800">฿{total.toLocaleString()}</p>
+              <p className="text-xl font-bold text-gray-800">฿{formatAmount(total)}</p>
               <p className="text-xs text-gray-400">{secItems.length} รายการ</p>
             </div>
           )
@@ -604,14 +605,14 @@ const doResetMonth = async () => {
                                   onClick={() => setEditingCell(cellKey)}
                                   className={`cursor-pointer px-1 py-0.5 rounded hover:bg-gray-100 ${val ? "text-gray-800" : "text-gray-300"}`}
                                 >
-                                  {val ? val.toLocaleString() : "—"}
+                                  {val ? formatAmount(val) : "—"}
                                 </span>
                               )}
                             </td>
                           )
                         })}
                         <td className="px-4 py-2 text-right font-semibold text-gray-700">
-                          {rowTotal(item).toLocaleString()}
+                          {formatAmount(rowTotal(item))}
                         </td>
                         <td className="px-2 py-2">
                           <button
@@ -639,11 +640,11 @@ const doResetMonth = async () => {
                       <td className="sticky left-0 z-10 md:static md:z-auto w-28 min-w-28 max-w-28 md:w-40 md:min-w-0 md:max-w-none shadow-[1px_0_0_#e5e7eb] md:shadow-none bg-gray-50 md:bg-transparent px-2 md:px-4 py-2 text-xs font-semibold text-gray-500 truncate md:whitespace-normal md:overflow-visible">รวม{sec.label}</td>
                       {Array.from({ length: 12 }, (_, i) => i + 1).map(month => (
                         <td key={month} className="px-1 py-2 text-center text-xs font-semibold text-gray-700">
-                          {colTotal(secItems, month) ? colTotal(secItems, month).toLocaleString() : "—"}
+                          {colTotal(secItems, month) ? formatAmount(colTotal(secItems, month)) : "—"}
                         </td>
                       ))}
                       <td className="px-4 py-2 text-right text-xs font-semibold text-gray-700">
-                        {secItems.reduce((s, i) => s + rowTotal(i), 0).toLocaleString()}
+                        {formatAmount(secItems.reduce((s, i) => s + rowTotal(i), 0))}
                       </td>
                     </tr>
                   </React.Fragment>
@@ -655,12 +656,12 @@ const doResetMonth = async () => {
                   const net = netByMonth(month)
                   return (
                     <td key={month} className={`px-1 py-3 text-center text-xs font-bold ${net >= 0 ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
-                      {net ? net.toLocaleString() : "—"}
+                      {net ? formatAmount(net) : "—"}
                     </td>
                   )
                 })}
                 <td className="px-4 py-3 text-right text-xs font-bold text-[#1D9E75]">
-                  {Array.from({ length: 12 }, (_, i) => i + 1).reduce((s, m) => s + netByMonth(m), 0).toLocaleString()}
+                  {formatAmount(Array.from({ length: 12 }, (_, i) => i + 1).reduce((s, m) => s + netByMonth(m), 0))}
                 </td>
               </tr>
             </tbody>

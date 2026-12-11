@@ -195,7 +195,7 @@ describe("summarizeExpenseByCategory", () => {
     ])
   })
 
-  it("หมวด null/ว่าง/เว้นวรรค -> ไม่ระบุหมวด และตัดช่องว่างรวมหมวดเดียวกัน", () => {
+  it("หมวด null/ว่าง/เว้นวรรค -> อื่นๆ และตัดช่องว่างรวมหมวดเดียวกัน", () => {
     const txs = [
       { date: "2026-10-21", type: "expense", amount: 1, category: null },
       { date: "2026-10-21", type: "expense", amount: 2, category: "" },
@@ -206,7 +206,7 @@ describe("summarizeExpenseByCategory", () => {
     ]
     expect(summarizeExpenseByCategory(txs, period, T)).toEqual([
       { category: "อาหาร", amount: 30 },
-      { category: "ไม่ระบุหมวด", amount: 15 },
+      { category: "อื่นๆ", amount: 15 },
     ])
   })
 

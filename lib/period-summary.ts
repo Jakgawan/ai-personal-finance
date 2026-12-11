@@ -2,6 +2,7 @@
 
 import { isSavingKind } from "./savings"
 import { kindLabel } from "./kind-label"
+import { formatAmount } from "./daily-budget"
 
 export type SummaryTx = {
   date: string
@@ -42,7 +43,7 @@ export function summarizeExpenseByCategory(
     if (!(t.date >= period.start && t.date <= period.end && t.date <= today)) continue
     if (isSavingKind(t.kind)) continue
     if (t.type !== "expense") continue
-    const name = (t.category ?? "").trim() || "ไม่ระบุหมวด"
+    const name = (t.category ?? "").trim() || "อื่นๆ"
     totals.set(name, (totals.get(name) ?? 0) + Number(t.amount))
   }
   return Array.from(totals, ([category, amount]) => ({ category, amount }))
@@ -67,7 +68,7 @@ export function buildFinancialContext(input: {
   recent: RecentTx[]
   byCategory?: { category: string; amount: number }[]
 }): string {
-  const money = (n: number): string => `฿${n.toLocaleString()}`
+  const money = (n: number): string => (n < 0 ? "-" : "") + "฿" + formatAmount(Math.abs(n))
   const recent = input.recent.slice(0, 20)
   const lines: string[] = [
     `รอบนี้ (วันที่ ${input.period.start} – ${input.period.end}) เหลืออีก ${input.daysLeftInclToday} วัน (รวมวันนี้)`,

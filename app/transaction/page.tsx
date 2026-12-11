@@ -14,6 +14,7 @@ import { useWithdrawWarning } from "@/app/components/useWithdrawWarning"
 import { kindLabel } from "@/lib/kind-label"
 import { pickActiveOpening } from "@/lib/opening-balance"
 import { isSavingKind } from "@/lib/savings"
+import { formatAmount } from "@/lib/daily-budget"
 
 type Transaction = {
   id: string
@@ -410,7 +411,7 @@ export default function TransactionPage() {
           <div key={card.label} className="bg-white rounded-xl p-4 shadow-sm">
             <p className="text-xs text-gray-500 mb-1">{card.label}</p>
             <p className={`text-xl font-bold ${card.color}`}>
-              {card.unit ? `${card.value} ${card.unit}` : `฿${Number(card.value).toLocaleString()}`}
+              {card.unit ? `${card.value} ${card.unit}` : `${Number(card.value) < 0 ? "-" : ""}฿${formatAmount(Math.abs(Number(card.value)))}`}
             </p>
           </div>
         ))}
@@ -480,10 +481,10 @@ export default function TransactionPage() {
                         </td>
                         <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{t.category || "-"}</td>
                         <td className="px-4 py-3 font-semibold text-[#1D9E75] whitespace-nowrap">
-                          {t.type === "income" ? `฿${Number(t.amount).toLocaleString()}` : ""}
+                          {t.type === "income" ? `฿${formatAmount(Number(t.amount))}` : ""}
                         </td>
                         <td className="px-4 py-3 font-semibold text-[#D85A30] whitespace-nowrap">
-                          {t.type === "expense" ? `฿${Number(t.amount).toLocaleString()}` : ""}
+                          {t.type === "expense" ? `฿${formatAmount(Number(t.amount))}` : ""}
                         </td>
                         <td className="px-4 py-3 text-gray-400 text-xs min-w-[8rem]">{t.note || "-"}</td>
                         <td className="px-4 py-3 flex gap-2 whitespace-nowrap">
@@ -497,8 +498,8 @@ export default function TransactionPage() {
                 <tfoot className="bg-gray-50 border-t border-gray-200">
                   <tr>
                     <td colSpan={4} className="px-4 py-3 text-xs font-semibold text-gray-500">รวม</td>
-                    <td className="px-4 py-3 text-sm font-bold text-[#1D9E75]">฿{totalIncome.toLocaleString()}</td>
-                    <td className="px-4 py-3 text-sm font-bold text-[#D85A30]">฿{totalExpense.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-sm font-bold text-[#1D9E75]">฿{formatAmount(totalIncome)}</td>
+                    <td className="px-4 py-3 text-sm font-bold text-[#D85A30]">฿{formatAmount(totalExpense)}</td>
                     <td colSpan={2} />
                   </tr>
                 </tfoot>
@@ -553,8 +554,8 @@ export default function TransactionPage() {
                     className={`rounded-xl p-1.5 text-center transition-colors min-h-14 flex flex-col items-center justify-start gap-0.5 ${isSelected ? "bg-[#1D9E75] text-white" : isToday ? "bg-green-50 border border-[#1D9E75]" : "hover:bg-gray-50"}`}
                   >
                     <p className={`text-xs font-semibold ${isSelected ? "text-white" : isToday ? "text-[#1D9E75]" : "text-gray-700"}`}>{day}</p>
-                    {dayIncome > 0 && <p className={`text-xs ${isSelected ? "text-white" : "text-[#1D9E75]"}`}>+{dayIncome.toLocaleString()}</p>}
-                    {dayExpense > 0 && <p className={`text-xs ${isSelected ? "text-white" : "text-[#D85A30]"}`}>-{dayExpense.toLocaleString()}</p>}
+                    {dayIncome > 0 && <p className={`text-xs ${isSelected ? "text-white" : "text-[#1D9E75]"}`}>+{formatAmount(dayIncome)}</p>}
+                    {dayExpense > 0 && <p className={`text-xs ${isSelected ? "text-white" : "text-[#D85A30]"}`}>-{formatAmount(dayExpense)}</p>}
                   </button>
                 )
               })}
@@ -571,13 +572,13 @@ export default function TransactionPage() {
                   <div className="flex-1 bg-green-50 rounded-xl p-3 text-center">
                     <p className="text-xs text-gray-500">รายรับ</p>
                     <p className="text-sm font-bold text-[#1D9E75]">
-                      ฿{selectedDayTx.filter(t => t.type === "income" && !isSavingKind(t.kind)).reduce((s, t) => s + Number(t.amount), 0).toLocaleString()}
+                      ฿{formatAmount(selectedDayTx.filter(t => t.type === "income" && !isSavingKind(t.kind)).reduce((s, t) => s + Number(t.amount), 0))}
                     </p>
                   </div>
                   <div className="flex-1 bg-red-50 rounded-xl p-3 text-center">
                     <p className="text-xs text-gray-500">รายจ่าย</p>
                     <p className="text-sm font-bold text-[#D85A30]">
-                      ฿{selectedDayTx.filter(t => t.type === "expense" && !isSavingKind(t.kind)).reduce((s, t) => s + Number(t.amount), 0).toLocaleString()}
+                      ฿{formatAmount(selectedDayTx.filter(t => t.type === "expense" && !isSavingKind(t.kind)).reduce((s, t) => s + Number(t.amount), 0))}
                     </p>
                   </div>
                 </div>
@@ -596,7 +597,7 @@ export default function TransactionPage() {
                         </div>
                         <div className="flex items-center gap-2">
                           <p className={`text-sm font-semibold ${t.type === "income" ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
-                            {t.type === "income" ? "+" : "-"}฿{Number(t.amount).toLocaleString()}
+                            {t.type === "income" ? "+" : "-"}฿{formatAmount(Number(t.amount))}
                           </p>
                           <button onClick={() => openEditModal(t)} className="text-xs text-[#378ADD] hover:underline">แก้ไข</button>
                         </div>
