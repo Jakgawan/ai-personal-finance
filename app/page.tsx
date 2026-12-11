@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { supabase } from "@/lib/supabase"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
-import { Lightbulb, Scale, X, Wallet, TriangleAlert, RefreshCw, Eye, EyeOff, PiggyBank } from "lucide-react"
+import { Lightbulb, Scale, X, Wallet, TriangleAlert, RefreshCw, Eye, EyeOff, PiggyBank, Mail } from "lucide-react"
 import AdjustBalanceModal from "@/app/components/AdjustBalanceModal"
 import CarryOverModal from "@/app/components/CarryOverModal"
 import { getPeriodTransition, type CarryoverPref, type PeriodTransition } from "@/lib/period-transition"
@@ -18,6 +18,7 @@ import { calcSpendable, getCurrentPeriod, toLegacyBudget } from "@/lib/spendable
 import { calcCarryIn } from "@/lib/period-carry-in"
 import { summarizePeriod } from "@/lib/period-summary"
 import { isSavingKind, computeSavingsTotals } from "@/lib/savings"
+import type { EnvelopeRow } from "@/lib/envelopes"
 import dynamic from "next/dynamic"
 
 // กราฟอยู่ล่างหน้า โหลดทีหลังเพื่อให้หน้าแรกเร็วขึ้น (จองความสูง 220 ไว้ไม่ให้เลย์เอาต์ขยับ)
@@ -43,6 +44,7 @@ type Transaction = {
   type: string
   category: string
   kind?: string | null
+  envelope_id?: string | null
 }
 
 type PayCycle = {
@@ -175,6 +177,8 @@ export default function Dashboard() {
   const [openingLoaded, setOpeningLoaded] = useState(false)
   const [openingError, setOpeningError] = useState(false)
   const [dataError, setDataError] = useState(false)
+  const [envelopeRows, setEnvelopeRows] = useState<EnvelopeRow[]>([])
+  const [envelopesLoaded, setEnvelopesLoaded] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [adjustOpen, setAdjustOpen] = useState(false)
   const [dismissedId, setDismissedId] = useState<string | null>(null)
@@ -309,7 +313,7 @@ export default function Dashboard() {
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
-      const [txRes, cycleRes, assetRes, liabRes, catRes, srcRes, profRes] = await Promise.all([
+      const [txRes, cycleRes, assetRes, liabRes, catRes, srcRes, profRes, envRes] = await Promise.all([
         supabase.from("transactions").select("*").eq("user_id", user.id).order("date", { ascending: false }),
         supabase.from("pay_cycles").select("*").eq("user_id", user.id),
         supabase.from("assets").select("*").eq("user_id", user.id),
@@ -317,8 +321,9 @@ export default function Dashboard() {
         supabase.from("categories").select("name, icon, color").eq("user_id", user.id),
         supabase.from("income_sources").select("schedule_type, monthly_days, amount").eq("user_id", user.id),
         supabase.from("financial_profile").select("target_date, carryover_pref, last_period_decided, income_prompt_dismissed").eq("user_id", user.id).maybeSingle(),
+        supabase.from("envelopes").select("id, name, amount, sort_order").eq("user_id", user.id).is("archived_at", null).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
       ])
-      if (txRes.error || cycleRes.error || assetRes.error || liabRes.error || catRes.error || srcRes.error || profRes.error) {
+      if (txRes.error || cycleRes.error || assetRes.error || liabRes.error || catRes.error || srcRes.error || profRes.error || envRes.error) {
         // โหลดไม่ครบ -> ไม่ทับข้อมูลเดิมด้วยค่าว่าง และไม่คำนวณยอดจากข้อมูลไม่ครบ
         showToast("โหลดข้อมูลไม่สำเร็จ", "error")
         setDataError(true)
@@ -337,6 +342,13 @@ export default function Dashboard() {
       setAssets(assetRes.data || [])
       setLiabilities(liabRes.data || [])
       setCategories((catRes.data || []) as CategoryInfo[])
+      setEnvelopeRows((envRes.data || []).map((r) => ({
+        id: r.id as string,
+        name: r.name as string,
+        amount: Number(r.amount),
+        sort_order: r.sort_order === null || r.sort_order === undefined ? null : Number(r.sort_order),
+      })))
+      setEnvelopesLoaded(true)
       setDataError(false)
     } catch {
       showToast("โหลดข้อมูลไม่สำเร็จ", "error")
@@ -372,6 +384,10 @@ export default function Dashboard() {
         opening: { amount: activeOpening.amount, opening_date: activeOpening.opening_date },
         transactions,
         nextIncomeDate: next.date,
+        // ไม่มีซอง = เรียกเหมือนเดิมทุกอย่าง
+        ...(envelopeRows.length > 0
+          ? { envelopes: envelopeRows.map((e) => ({ id: e.id, name: e.name, amount: e.amount })), periodStart: period.start }
+          : {}),
       })
     : null
   // ยอดรอบนี้เป็น 0 พอดี (เช่น ขึ้นรอบใหม่แบบไม่ยกยอด) ไม่ใช่ใช้เกิน → แสดงเป็นข้อมูล ไม่ใช่ความผิดพลาด
@@ -901,6 +917,44 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+
+      {/* ซองเงิน: มีซอง = การ์ดรายซอง, ไม่มีซอง = ลิงก์เล็กๆ ชวนแบ่งซอง */}
+      {spend && spend.envelopes.length > 0 && (
+        <div className="bg-white rounded-xl p-3 md:p-4 shadow-sm mb-3 md:mb-4">
+          <div className="flex items-center gap-1.5 mb-2">
+            <Mail size={16} className="text-[#378ADD] shrink-0" />
+            <p className="text-xs text-gray-500">ซองเงิน</p>
+          </div>
+          <div className="flex flex-col gap-1">
+            {spend.envelopes.map((e) => {
+              const pct = e.allocation > 0 ? Math.min(100, Math.max(0, (e.remaining / e.allocation) * 100)) : 0
+              const over = e.overBy >= 0.5
+              return (
+                <button
+                  key={e.id}
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent("openQuickAdd", { detail: { amount: null, type: "expense", envelopeId: e.id, envelopeName: e.name } }))}
+                  className="w-full text-left rounded-lg px-2 py-2 hover:bg-gray-50 transition-colors"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-sm text-gray-800 truncate">{e.name}</span>
+                    <span className={`text-sm font-semibold tabular-nums shrink-0 ${over ? "text-[#D85A30]" : "text-gray-800"}`}>฿{formatAmount(e.remaining)}</span>
+                  </div>
+                  <div className="h-1.5 bg-gray-100 rounded-full mt-1.5" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+                    <div className={`h-1.5 rounded-full ${over ? "bg-[#D85A30]" : "bg-[#1D9E75]"}`} style={{ width: `${pct}%` }} />
+                  </div>
+                  {over && <p className="text-xs text-[#D85A30] mt-1">ซอง {e.name} เกินไป ฿{formatAmount(e.overBy)}</p>}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+      {spend && envelopesLoaded && envelopeRows.length === 0 && (
+        <div className="mb-3 md:mb-4 -mt-1">
+          <Link href="/settings?tab=envelopes" className="text-xs text-[#378ADD] hover:underline">แบ่งเงินเป็นซอง</Link>
+        </div>
+      )}
 
       {/* เงินเก็บและเงินลงทุน (แตะการ์ด = เปิดฟอร์มจดเงินเก็บ, ปุ่มตา = ซ่อน/แสดงยอด) */}
       {showSavingsCard && (

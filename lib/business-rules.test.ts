@@ -126,10 +126,9 @@ describe("R4: a transaction is only one of envelope / bill_payment / saving / in
     expect(r.todayBillPayments).toBe(100)
   })
 
-  // BUG: a saving/investment row carrying an envelope_id is treated as envelope spending (spendable.ts:129-136
-  // only excludes bill_payment), so the deposit would be neither in todaySavingDeposits nor safe from envelope maths.
-  // Only reachable if the DB lets the combination in (check constraint covers bill_payment only).
-  it.fails("BUG: saving with envelope_id should not be consumed from the envelope", () => {
+  // DB check transactions_envelope_kind_check forbids envelope_id with any kind other than regular;
+  // the code also ignores the combination defensively (only regular/null kinds consume an envelope).
+  it("saving with envelope_id is not consumed from the envelope", () => {
     const r = run("saving")
     expect(r.todayEnvelopeSpend).toBe(0)
     expect(r.todaySavingDeposits).toBe(100)

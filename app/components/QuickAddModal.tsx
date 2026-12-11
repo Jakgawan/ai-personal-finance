@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react"
 import { supabase } from "@/lib/supabase"
-import { Plus, Loader2, X, ChevronDown, ChevronUp, Camera } from "lucide-react"
+import { Plus, Loader2, X, ChevronDown, ChevronUp, Camera, Mail } from "lucide-react"
 import KindSelector, { type FormKind } from "./KindSelector"
 import { useWithdrawWarning } from "./useWithdrawWarning"
 import { showToast } from "./Toast"
@@ -29,6 +29,9 @@ type Props = {
   initialType?: "expense" | "income"
   initialDate?: string | null
   initialKind?: "saving" | null
+  // จากการแตะซองบนหน้าแรก: เลือกซอง + ตั้งชื่อรายการเป็นชื่อซอง
+  initialEnvelopeId?: string | null
+  initialEnvelopeName?: string | null
 }
 
 // รับเฉพาะตัวเลขกับจุดทศนิยม 1 จุด, ทศนิยมไม่เกิน 2 ตำแหน่ง
@@ -41,7 +44,7 @@ function sanitizeAmount(raw: string): string {
   return `${intPart}.${decPart}`
 }
 
-export default function QuickAddModal({ open, onClose, mode, categories, cycles, initialAmount, initialType, initialDate, initialKind }: Props) {
+export default function QuickAddModal({ open, onClose, mode, categories, cycles, initialAmount, initialType, initialDate, initialKind, initialEnvelopeId, initialEnvelopeName }: Props) {
   const [name, setName] = useState("")
   const [amount, setAmount] = useState("")
   const [date, setDate] = useState(todayLocal())
@@ -76,6 +79,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   const [categoryUsage, setCategoryUsage] = useState<{ category: string; type: string }[]>([])
 
   const [kind, setKind] = useState<FormKind>("regular")
+  // ซองเงินที่ใช้งานอยู่ (โหลดตอนเปิดฟอร์ม; error = ซ่อนแถวซอง) และซองที่เลือก ("" = ไม่ใช้ซอง)
+  const [envelopes, setEnvelopes] = useState<{ id: string; name: string }[]>([])
+  const [envelopeId, setEnvelopeId] = useState("")
   const withdrawWarning = useWithdrawWarning({ open, type, kind, amount: Number(amount) })
 
   type RecentTx = { name: string | null; amount: number | string; type: string; date: string; category: string | null; kind?: string | null }
@@ -131,11 +137,46 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     return () => { cancelled = true }
   }, [open])
 
+  // ซองเงิน: โหลดตอนเปิดฟอร์ม ถ้า error ก็แค่ไม่แสดงแถวซอง
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    const loadEnvelopes = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user || cancelled) return
+      const { data, error } = await supabase
+        .from("envelopes")
+        .select("id, name")
+        .eq("user_id", user.id)
+        .is("archived_at", null)
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: true })
+      if (cancelled) return
+      if (error) {
+        setEnvelopes([])
+        return
+      }
+      setEnvelopes((data || []) as { id: string; name: string }[])
+    }
+    loadEnvelopes()
+    return () => { cancelled = true }
+  }, [open])
+
+  // ซองใช้ได้เฉพาะรายจ่ายปกติ (DB check ห้ามซองคู่กับประเภทอื่น) -> เปลี่ยนไปประเภทอื่นแล้วล้างซอง
+  useEffect(() => {
+    if (envelopeId && (type !== "expense" || kind !== "regular")) setEnvelopeId("")
+  }, [type, kind, envelopeId])
+
   // เปิดพร้อมค่าเริ่มต้น -> ไปแท็บฟอร์ม ใส่ประเภท/จำนวนให้ (ไม่ focus อะไร)
   useEffect(() => {
     if (!open) return
-    if (initialType === undefined && (initialAmount === undefined || initialAmount === null) && !initialDate && !initialKind) return
+    if (initialType === undefined && (initialAmount === undefined || initialAmount === null) && !initialDate && !initialKind && !initialEnvelopeId) return
     setInputMode("form")
+    if (initialEnvelopeId) {
+      setEnvelopeId(initialEnvelopeId)
+      setName(initialEnvelopeName ?? "")
+      setKind("regular")
+    }
     if (initialType) setType(initialType)
     if (initialKind) setKind(initialKind)
     if (initialDate) {
@@ -143,7 +184,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       if (initialDate !== todayLocal()) setShowDetails(true)
     }
     if (initialAmount !== undefined && initialAmount !== null) setAmount(sanitizeAmount(String(initialAmount)))
-  }, [open, initialAmount, initialType, initialDate, initialKind])
+  }, [open, initialAmount, initialType, initialDate, initialKind, initialEnvelopeId, initialEnvelopeName])
 
   // ยกเลิกการสแกนที่ค้างอยู่ ผลที่ตอบกลับมาทีหลังจะถูกทิ้ง
   const cancelSlip = useCallback(() => {
@@ -170,6 +211,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     setName(""); setAmount(""); setDate(todayLocal())
     setType("expense"); setCategory(""); setCycleId("")
     setKind("regular")
+    setEnvelopeId(""); setEnvelopes([])
     setInputMode("form"); setAiText(""); setAiError(""); setShowAllCategories(false)
     setShowDetails(false)
     setRecentTx([])
@@ -195,6 +237,11 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     return new Date(y, m - 1, d).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" })
   })()
   const detailsSummary = [dateSummary, mode === "full" && category ? category : ""].filter(Boolean).join(" · ")
+
+  // ซองที่จะบันทึกจริง: ต้องเป็นรายจ่ายปกติ และซองยังใช้งานอยู่ในรายการที่โหลดมา
+  const effectiveEnvelopeId: string =
+    type === "expense" && kind === "regular" && envelopes.some(e => e.id === envelopeId) ? envelopeId : ""
+  const showEnvelopeRow = type === "expense" && kind === "regular" && envelopes.length > 0
 
   const frequentItems: TopItem[] = topItems(recentTx, type, todayLocal())
 
@@ -489,6 +536,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       category: category || null,
       cycle_id: cycleId || null,
       kind: type === "income" && kind === "bill_payment" ? "regular" : kind,
+      // ไม่ใช้ซอง = ไม่ส่งคอลัมน์นี้ (insert เหมือนเดิม)
+      ...(effectiveEnvelopeId ? { envelope_id: effectiveEnvelopeId } : {}),
     })
     if (error) {
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
@@ -641,6 +690,33 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
             >
               {loading ? "กำลังบันทึก..." : "บันทึก"}
             </button>
+
+            {showEnvelopeRow && (
+              <div>
+                <p className="text-xs text-gray-500 mb-1 flex items-center gap-1"><Mail size={12} /> ซองเงิน</p>
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="ซองเงิน">
+                  {[{ id: "", name: "ไม่ใช้ซอง" }, ...envelopes].map(e => {
+                    const selected = effectiveEnvelopeId === e.id
+                    return (
+                      <button
+                        key={e.id || "none"}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setEnvelopeId(e.id)}
+                        className={`inline-flex items-center px-3 py-1.5 rounded-full border text-[0.875rem] max-w-full ${
+                          selected
+                            ? "bg-[#378ADD] border-[#378ADD] text-white"
+                            : "bg-white border-gray-200 text-gray-600"
+                        }`}
+                      >
+                        <span className="truncate">{e.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
 
             {frequentItems.length > 0 && (
               <div className="flex flex-col gap-1.5">

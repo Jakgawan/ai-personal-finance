@@ -64,6 +64,12 @@ function safeAmount(v: number | string): number {
   return Number.isFinite(n) ? n : 0
 }
 
+// รายการปกติ (ไม่ใช่จ่ายบิล/เก็บเงิน/ลงทุน) — เฉพาะรายการปกติเท่านั้นที่หักจากซองได้
+// (DB check transactions_envelope_kind_check ห้ามซองคู่กับ kind อื่นอยู่แล้ว นี่คือกันไว้อีกชั้น)
+function isRegularKind(kind: string | null | undefined): boolean {
+  return kind == null || kind === "regular"
+}
+
 // ปัดค่าที่ใกล้ 0 (ไม่ถึง 0.5 บาท) ให้เป็น 0 กันขึ้น "-฿0"
 function roundZero(x: number): number {
   return Math.abs(x) < 0.5 ? 0 : x
@@ -107,7 +113,7 @@ export function calcSpendable(input: {
       if (
         hasEnvelopes &&
         t.type === "expense" &&
-        t.kind !== "bill_payment" &&
+        isRegularKind(t.kind) &&
         t.envelope_id &&
         envIds.has(t.envelope_id) &&
         t.date >= envWindowStart
@@ -127,7 +133,7 @@ export function calcSpendable(input: {
     } else if (t.type === "expense") {
       if (
         hasEnvelopes &&
-        t.kind !== "bill_payment" &&
+        isRegularKind(t.kind) &&
         t.envelope_id &&
         envIds.has(t.envelope_id) &&
         t.date >= envWindowStart

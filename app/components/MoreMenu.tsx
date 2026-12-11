@@ -7,7 +7,7 @@ import { removePushSubscriptionOnSignOut } from "@/lib/push-client"
 import {
   CalendarDays, Scale, MessageCircle,
   Settings, LogOut, MoreHorizontal, ChevronLeft, X,
-  Tag, RefreshCw, Target, User, Bell, Globe, PiggyBank,
+  Tag, RefreshCw, Target, User, Bell, Globe, PiggyBank, Mail,
   type LucideIcon,
 } from "lucide-react"
 
@@ -58,6 +58,7 @@ const MORE_SIMPLE: Tile[] = [
 const SETTINGS_TILES: Tile[] = [
   { kind: "link", label: "โปรไฟล์", icon: User, href: "/settings?tab=profile" },
   { kind: "link", label: "เงินเก็บและเงินลงทุน", icon: PiggyBank, href: "/settings?tab=savings" },
+  { kind: "link", label: "ซองเงิน", icon: Mail, href: "/settings?tab=envelopes" },
   { kind: "link", label: "แจ้งเตือน", icon: Bell, href: "/settings?tab=notifications" },
   { kind: "link", label: "การแสดงผล", icon: Globe, href: "/settings?tab=display" },
 ]
