@@ -1,6 +1,17 @@
 # Review prompt for Gemini (Antigravity)
 
-Paste the block below into Gemini / Antigravity with this repository open (branch `claude/sweet-hypatia-57gkw4`).
+## ขั้นเตรียม (ทำก่อนวาง prompt)
+Antigravity ต้องเปิดโฟลเดอร์ของ repo นี้เป็น workspace ก่อน ไม่งั้นจะหาไฟล์ไม่เจอ
+1. เปิด Terminal (Windows: PowerShell) แล้วรัน:
+   ```
+   cd D:\
+   git clone -b claude/sweet-hypatia-57gkw4 https://github.com/Jakgawan/ai-personal-finance.git
+   ```
+   (ถ้า repo เป็น private: Antigravity/git จะขอ login GitHub — login ด้วยบัญชีของคุณ)
+2. ใน Antigravity: File → Open Folder → เลือก `D:\ai-personal-finance`
+3. เปิดแชทใหม่ แล้ววาง prompt ด้านล่าง
+
+## Prompt
 
 ```
 You are a senior reviewer for "Finance", a Thai-language personal-finance PWA (repo github.com/Jakgawan/ai-personal-finance, branch claude/sweet-hypatia-57gkw4).
@@ -13,13 +24,17 @@ Stack:
 - Vercel Cron + Web Push.
 - Vitest: 375 tests, run with `npm test`.
 
+STEP 0 — WORKSPACE CHECK
+Confirm that CLAUDE.md, AGENTS.md and docs/PROJECT_OVERVIEW.md exist in the open workspace, and that `git branch --show-current` prints claude/sweet-hypatia-57gkw4. If not, stop and tell me in Thai, in one line, what is missing. Do not search other folders.
+Then run `npm ci` once, so the tests can run.
+
 Read CLAUDE.md first. It is in Thai and holds the rules, the decisions and the known or accepted risks. Then read docs/PROJECT_OVERVIEW.md and AGENTS.md.
 
 HARD RULES
 - Do not modify, commit, push or merge anything. This is a review only.
 - Never print environment variable values.
 - Never call Gemini, Typhoon, Supabase, push services or the app's /api routes.
-- You may run only: `npm test`, `npx tsc --noEmit`, `npx eslint .`
+- You may run only: `git branch --show-current`, `npm ci`, `npm test`, `npx tsc --noEmit`, `npx eslint .`
 - Report only what you verified in the code, with file:line. Mark anything you could not verify as UNCERTAIN and say exactly how to confirm it.
 - Do not report style nits.
 - Do not repeat items CLAUDE.md already lists as known or accepted, unless you have a new angle.
@@ -81,7 +96,10 @@ For each candidate give:
 - which tests or checks prove nothing broke.
 Add up the total lines that could be removed safely. Be explicit when it is less than half.
 
-OUTPUT (English, Markdown)
+OUTPUT
+- Write the report to me in THAI. Keep code, test code, file paths and identifiers in English.
+- Content only: no greetings, no introductions, no restating the task, no closing remarks, no generic advice. Short sentences. If something is unclear, ask instead of guessing.
+- Do not narrate your progress while working; give only the final report.
 - Section 1 Bugs and Section 2 Security: each finding ranked Critical / High / Medium / Low, written as:
   `file:line` — problem — failure/exploit scenario — fix — regression test code
 - Section 3: hidden-rules table, with columns rule | where | documented? | true? | test.
@@ -98,4 +116,5 @@ OUTPUT (English, Markdown)
   3. หากฎที่ซ่อนอยู่ทั้งหมด และพิสูจน์ด้วยเทสต์ว่าจริงหรือไม่
   4. แผนทำให้เร็วขึ้น พร้อมบอกตามจริงว่าเร็วได้แค่ไหน และต้องเปลี่ยนโครงสร้างอะไรถ้าจะเข้าใกล้ 100 เท่า
   5. ถ้าจะลบโค้ดให้ได้ครึ่งหนึ่งโดยแอปไม่พัง จะลบตรงไหน มีหลักฐานว่าไม่ได้ใช้ และลบได้จริงกี่บรรทัด
-- **รูปแบบรายงาน:** เรียงตามความรุนแรง พร้อมไฟล์และบรรทัด
+- **ขั้น 0:** เช็คก่อนว่าเปิด repo ถูกโฟลเดอร์/branch ถ้าไม่ใช่ให้หยุดแล้วบอกเป็นภาษาไทย 1 บรรทัด จากนั้นรัน `npm ci`
+- **รูปแบบรายงาน:** ภาษาไทย มีแต่เนื้อ ไม่มีคำทักทาย/เกริ่น/สรุปท้ายที่ไม่จำเป็น, เรียงตามความรุนแรง พร้อมไฟล์และบรรทัด, โค้ดและเทสต์คงเป็นภาษาอังกฤษ

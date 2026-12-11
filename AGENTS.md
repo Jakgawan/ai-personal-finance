@@ -23,7 +23,7 @@ You are continuing development of **Finance**, a Thai-language personal-finance 
 - Web Push.
 
 ## Rules you must follow
-- **Talk to the owner in Thai, briefly.** Give no filler; the owner will ask if something is unclear.
+- **Talk to the owner in Thai, content only.** No greetings, introductions, restating the task, progress narration or closing remarks. Short sentences; the owner will ask if something is unclear.
 - **Prompts you write for the owner** must be in English, followed by a short Thai summary of what they instruct.
 - **Read the rules before every task.** When the owner gives a new rule, record it in `CLAUDE.md` right away.
 - **If something is unclear, ask. Never guess, never invent.**
