@@ -1,36 +1,34 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Finance — แอปการเงินส่วนตัวภาษาไทย
 
-## Getting Started
+PWA ที่บอกว่า **"วันนี้ใช้เงินได้อีกเท่าไหร่"** จนถึงวันเงินเข้าครั้งถัดไป พร้อมจดรายจ่ายเร็ว (ฟอร์ม / พิมพ์บอก AI / สแกนสลิป) และแจ้งเตือนเมื่อลืมจด
 
-First, run the development server:
+- กฎการทำงาน การตัดสินใจ และประวัติทั้งหมด: [`CLAUDE.md`](CLAUDE.md)
+- ภาพรวมโปรเจกต์ + พิมพ์เขียวสำหรับสร้างใหม่: [`docs/PROJECT_OVERVIEW.md`](docs/PROJECT_OVERVIEW.md)
+- คู่มือสำหรับ AI ค่ายอื่น (GPT/Codex): [`AGENTS.md`](AGENTS.md) · รีวิวโดย Gemini: [`docs/REVIEW_PROMPT_GEMINI.md`](docs/REVIEW_PROMPT_GEMINI.md)
 
+## Stack
+Next.js 16.4.6 (App Router) · TypeScript · Tailwind CSS v4 · Supabase (Auth + Postgres + RLS) · Vercel (hosting + Cron) · Gemini 2.5 Flash · Typhoon OCR · Sentry · Vitest · Web Push
+
+## รันในเครื่อง
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
+npm test           # vitest
+npx eslint .       # baseline 14 errors / 18 warnings (ห้ามเพิ่ม)
+npm run build
+npm run icons      # สร้างไอคอน PWA จาก public/icons/icon.svg
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Environment variables (ตั้งใน Vercel / เครื่อง — ห้าม commit)
+| ตัวแปร | ใช้ที่ |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase client |
+| `SUPABASE_SERVICE_ROLE_KEY` | cron แจ้งเตือนเท่านั้น (`lib/supabase-admin.ts`) |
+| `GEMINI_API_KEY` | `/api/chat`, `/api/parse-transaction`, สำรอง `/api/ocr` |
+| `TYPHOON_API_KEY` | `/api/ocr` |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push |
+| `CRON_SECRET` | `/api/cron/daily-reminder` |
+| `NEXT_PUBLIC_SENTRY_DSN` | Sentry |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## ฐานข้อมูล
+SQL ใหม่อยู่ใน `supabase/migrations/` — เจ้าของโปรเจกต์รันเองใน Supabase SQL editor (ตารางรุ่นแรกสร้างผ่าน dashboard ไม่มีไฟล์ migration)

@@ -25,10 +25,14 @@ heading/body/button/icon ใช้หน่วย **rem** (accessibility — ร
 - [x] `app/settings/components/CategoriesSection.tsx`
 - [x] `app/settings/components/RecurringSection.tsx`
 - [x] `app/settings/components/DisplaySection.tsx`
+- [x] `app/settings/components/IncomeSourcesSection.tsx` (heading/button/card padding — ตรวจ 2026-12-11)
+- [x] `app/settings/components/SavingsSection.tsx` (heading/button/card padding)
+- [x] `app/settings/components/NotificationsSection.tsx` (heading/button/card padding)
+- [x] `app/settings/components/EnvelopesSection.tsx` (heading/button/card padding)
 
-## รอทำ (ตามลำดับ backlog — FAB modal เป็นลำดับถัดไป)
+## รอทำ (ทยอย apply ตอนแก้ไฟล์นั้นอยู่แล้ว)
 
-- [ ] `app/components/QuickAddModal.tsx` (FAB modal — ลำดับที่ 3)
+- [ ] `app/components/QuickAddModal.tsx` (ใช้ `btn-height-token` บางจุดแล้ว — ยังไม่ครบ)
 - [ ] `app/page.tsx` (Dashboard)
 - [ ] `app/transaction/page.tsx`
 - [ ] `app/planning/page.tsx`
@@ -48,4 +52,5 @@ heading/body/button/icon ใช้หน่วย **rem** (accessibility — ร
 - [ ] `app/components/Navbar.tsx`
 - [ ] `app/components/ExportPDF.tsx`
 - [ ] `app/components/ScanSlip.tsx`
+- [ ] ไฟล์ใหม่ที่ยังไม่ได้ตรวจ: `AdjustBalanceModal.tsx`, `CarryOverModal.tsx`, `DashboardCharts.tsx`, `InAppBrowserNotice.tsx`, `KindSelector.tsx`, `KindBadge.tsx`, `SlipConsentNotice.tsx`, `app/onboarding/page.tsx`
 - [ ] `app/layout.tsx` (ไม่มี UI ของตัวเอง — ไม่น่าต้อง apply)
