@@ -45,7 +45,7 @@ export default function DisplaySection() {
       user_id: user.id,
       mode: next,
       updated_at: new Date().toISOString(),
-    })
+    }, { onConflict: "user_id" })
     if (error) {
       setMode(prev)
       window.dispatchEvent(new CustomEvent("profileModeChanged", { detail: { mode: prev } }))
@@ -59,24 +59,31 @@ export default function DisplaySection() {
     setShowFloatingMenu(next)
     window.dispatchEvent(new CustomEvent("floatingMenuToggled", { detail: { show: next } }))
 
-    setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      setLoading(false)
-      return
-    }
-    const { error } = await supabase.from("financial_profile").upsert({
-      user_id: user.id,
-      show_floating_menu: next,
-      updated_at: new Date().toISOString(),
-    })
-    if (error) {
-      // ย้อนค่ากลับ เพราะ UI เปลี่ยนไปก่อนแล้วแต่บันทึกไม่สำเร็จ
+    // ย้อนค่ากลับ เพราะ UI เปลี่ยนไปก่อนแล้วแต่บันทึกไม่สำเร็จ
+    const rollback = () => {
       setShowFloatingMenu(!next)
       window.dispatchEvent(new CustomEvent("floatingMenuToggled", { detail: { show: !next } }))
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
     }
-    setLoading(false)
+
+    setLoading(true)
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) {
+        rollback()
+        return
+      }
+      const { error } = await supabase.from("financial_profile").upsert({
+        user_id: user.id,
+        show_floating_menu: next,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "user_id" })
+      if (error) rollback()
+    } catch {
+      rollback()
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (

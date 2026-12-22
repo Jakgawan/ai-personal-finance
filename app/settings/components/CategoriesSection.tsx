@@ -58,6 +58,7 @@ const handleLoadTemplate = () => {
         showToast("โหลด template ไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return
       }
+      window.dispatchEvent(new CustomEvent("categoriesChanged"))
       fetchCategories()
     },
     confirmLabel: "โหลดเลย",
@@ -81,29 +82,36 @@ const handleLoadTemplate = () => {
   const handleSave = async () => {
     if (!name) return
     setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
 
-    if (editId) {
-      const { error } = await supabase.from("categories").update({ name, type, color, icon }).eq("id", editId)
-      if (error) {
-        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-        setLoading(false)
-        return
+      if (editId) {
+        const { error } = await supabase.from("categories").update({ name, type, color, icon }).eq("id", editId)
+        if (error) {
+          showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+          return
+        }
+        setEditId(null)
+      } else {
+        const { error } = await supabase.from("categories").insert({ user_id: user.id, name, type, color, icon })
+        if (error) {
+          showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+          return
+        }
       }
-      setEditId(null)
-    } else {
-      const { error } = await supabase.from("categories").insert({ user_id: user.id, name, type, color, icon })
-      if (error) {
-        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-        setLoading(false)
-        return
-      }
+
+      window.dispatchEvent(new CustomEvent("categoriesChanged"))
+      setName(""); setIcon(""); setColor(COLORS[0]); setType("expense")
+      fetchCategories()
+    } catch {
+      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
+      setLoading(false)
     }
-
-    setName(""); setIcon(""); setColor(COLORS[0]); setType("expense")
-    setLoading(false)
-    fetchCategories()
   }
 
   const handleEdit = (cat: Category) => {
@@ -124,6 +132,7 @@ const handleLoadTemplate = () => {
           showToast("ลบไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
           return
         }
+        window.dispatchEvent(new CustomEvent("categoriesChanged"))
         fetchCategories()
       },
       confirmLabel: "ลบ",
