@@ -8,6 +8,7 @@ import { Lightbulb } from "lucide-react"
 import { todayInBangkok } from "@/lib/income-schedule"
 import { netSavedInRange } from "@/lib/savings"
 import { formatAmount } from "@/lib/daily-budget"
+import { fetchAllRows } from "@/lib/fetch-all"
 
 type Asset = {
   id: string
@@ -25,12 +26,6 @@ type Liability = {
   updated_at: string
 }
 
-type Transaction = {
-  amount: number
-  type: string
-  category: string
-}
-
 const ASSET_GROUPS = [
   { key: "liquid", label: "สินทรัพย์สภาพคล่อง", desc: "เงินสด, บัญชีเงินฝาก, กองทุนรวม" },
   { key: "investment", label: "สินทรัพย์เพื่อการลงทุน", desc: "หุ้น, กองทุน, ประกัน" },
@@ -40,7 +35,6 @@ const ASSET_GROUPS = [
 export default function BalanceSheetPage() {
   const [assets, setAssets] = useState<Asset[]>([])
   const [liabilities, setLiabilities] = useState<Liability[]>([])
-  const [transactions, setTransactions] = useState<Transaction[]>([])
 
   const [showAssetModal, setShowAssetModal] = useState(false)
   const [showLiabModal, setShowLiabModal] = useState(false)
@@ -73,15 +67,13 @@ export default function BalanceSheetPage() {
   const fetchAll = async () => {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
-    const [{ data: a }, { data: l }, { data: t }, { data: p }] = await Promise.all([
+    const [{ data: a }, { data: l }, { data: p }] = await Promise.all([
       supabase.from("assets").select("*").eq("user_id", user.id).order("asset_group"),
       supabase.from("liabilities_long").select("*").eq("user_id", user.id),
-      supabase.from("transactions").select("amount, type, category").eq("user_id", user.id),
       supabase.from("financial_profile").select("*").eq("user_id", user.id).maybeSingle(),
     ])
     setAssets((a || []) as Asset[])
     setLiabilities((l || []) as Liability[])
-    setTransactions((t || []) as Transaction[])
     if (p) {
   setMonthlyIncome(Number(p.monthly_income) || 0)
   setMonthlyExpense(Number(p.monthly_expense) || 0)
@@ -104,13 +96,16 @@ export default function BalanceSheetPage() {
         const monthStart = `${today.slice(0, 7)}-01`
         const lastDay = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate()
         const monthEnd = `${today.slice(0, 7)}-${String(lastDay).padStart(2, "0")}`
-        const { data, error } = await supabase
-          .from("transactions")
-          .select("amount, type, kind, date")
-          .eq("user_id", user.id)
-          .in("kind", ["saving", "investment"])
-          .gte("date", monthStart)
-          .lte("date", monthEnd)
+        const { data, error } = await fetchAllRows(() =>
+          supabase
+            .from("transactions")
+            .select("amount, type, kind, date")
+            .eq("user_id", user.id)
+            .in("kind", ["saving", "investment"])
+            .gte("date", monthStart)
+            .lte("date", monthEnd)
+            .order("id", { ascending: true })
+        )
         if (cancelled) return
         if (error) { setSavedThisMonth(null); return }
         setSavedThisMonth(netSavedInRange((data || []) as { amount: number | string; type: string; kind: string | null; date: string }[], monthStart, monthEnd))

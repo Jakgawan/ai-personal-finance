@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { supabase } from "@/lib/supabase"
+import { fetchAllRows } from "@/lib/fetch-all"
 import { computeSavingsTotals, isSavingKind, wouldOverdraw, type SavingsTx } from "@/lib/savings"
 
 type Loaded = { txs: (SavingsTx & { id: string })[]; savingStart: number; investmentStart: number }
@@ -27,11 +28,14 @@ export function useWithdrawWarning(params: {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user || cancelled) return
       const [txRes, profRes] = await Promise.all([
-        supabase
-          .from("transactions")
-          .select("id, amount, type, kind")
-          .eq("user_id", user.id)
-          .in("kind", ["saving", "investment"]),
+        fetchAllRows(() =>
+          supabase
+            .from("transactions")
+            .select("id, amount, type, kind")
+            .eq("user_id", user.id)
+            .in("kind", ["saving", "investment"])
+            .order("id", { ascending: true })
+        ),
         supabase
           .from("financial_profile")
           .select("saving_start, investment_start")

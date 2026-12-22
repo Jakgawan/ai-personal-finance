@@ -8,6 +8,7 @@ import { kindLabel } from "@/lib/kind-label"
 import { formatAmount } from "@/lib/daily-budget"
 import { escapeHtml } from "@/lib/html-escape"
 import { showToast } from "@/app/components/Toast"
+import { fetchAllRows } from "@/lib/fetch-all"
 
 type Transaction = {
   name: string
@@ -28,11 +29,14 @@ export default function ExportPDF() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const { data: tx, error: txError } = await supabase
-      .from("transactions")
-      .select("*")
-      .eq("user_id", user.id)
-      .order("date", { ascending: false })
+    const { data: tx, error: txError } = await fetchAllRows(() =>
+      supabase
+        .from("transactions")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("date", { ascending: false })
+        .order("id", { ascending: false })
+    )
 
     if (txError) {
       showToast("โหลดข้อมูลไม่สำเร็จ", "error")

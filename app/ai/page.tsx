@@ -11,6 +11,7 @@ import { pickActiveOpening } from "@/lib/opening-balance"
 import { todayInBangkok, getNextIncomeDate, getPreviousIncomeDate, earlyPaydayFromProfile } from "@/lib/income-schedule"
 import { calcSpendable, getCurrentPeriod } from "@/lib/spendable"
 import { summarizePeriod, buildFinancialContext, pickRecent, summarizeExpenseByCategory } from "@/lib/period-summary"
+import { fetchAllRows } from "@/lib/fetch-all"
 
 type Transaction = {
   name: string
@@ -76,7 +77,7 @@ export default function AIChatPage() {
         return
       }
       const [txRes, srcRes, cycleRes, profRes, openRes, assetRes, liabRes] = await Promise.all([
-        supabase.from("transactions").select("name, amount, type, date, kind, envelope_id, created_at, category").eq("user_id", user.id).order("date", { ascending: false }),
+        fetchAllRows(() => supabase.from("transactions").select("name, amount, type, date, kind, envelope_id, created_at, category").eq("user_id", user.id).order("date", { ascending: false }).order("id", { ascending: false })),
         supabase.from("income_sources").select("schedule_type, monthly_days").eq("user_id", user.id),
         supabase.from("pay_cycles").select("start_day").eq("user_id", user.id),
         supabase.from("financial_profile").select("target_date, early_payday, early_payday_for").eq("user_id", user.id).maybeSingle(),
