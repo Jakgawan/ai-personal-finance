@@ -36,7 +36,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false)
   const [showQuickAdd, setShowQuickAdd] = useState(false)
   // ค่าเริ่มต้นที่ส่งมาจากปุ่มบันทึกด่วนบน Dashboard (event openQuickAdd) — เคลียร์ตอนปิด modal
-  const [quickAddInitial, setQuickAddInitial] = useState<{ amount: number | null; type: "expense" | "income"; date: string | null; kind: "saving" | null; envelopeId: string | null; envelopeName: string | null } | null>(null)
+  const [quickAddInitial, setQuickAddInitial] = useState<{ amount: number | null; type: "expense" | "income"; date: string | null; kind: "saving" | null; envelopeId: string | null; envelopeName: string | null; batch: boolean } | null>(null)
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const pathname = usePathname()
   const router = useRouter()
@@ -65,8 +65,8 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
     const handler = (e: Event) => {
       // หน้า business ใช้ modal ของตัวเอง — ไม่สนใจ event นี้
       if (pathname === "/business") return
-      const detail = (e as CustomEvent<{ amount: number | null; type: "expense" | "income"; date?: string | null; kind?: "saving"; envelopeId?: string; envelopeName?: string }>).detail
-      setQuickAddInitial({ amount: detail?.amount ?? null, type: detail?.type === "income" ? "income" : "expense", date: detail?.date ?? null, kind: detail?.kind === "saving" ? "saving" : null, envelopeId: detail?.envelopeId ?? null, envelopeName: detail?.envelopeName ?? null })
+      const detail = (e as CustomEvent<{ amount: number | null; type: "expense" | "income"; date?: string | null; kind?: "saving"; envelopeId?: string; envelopeName?: string; batch?: boolean }>).detail
+      setQuickAddInitial({ amount: detail?.amount ?? null, type: detail?.type === "income" ? "income" : "expense", date: detail?.date ?? null, kind: detail?.kind === "saving" ? "saving" : null, envelopeId: detail?.envelopeId ?? null, envelopeName: detail?.envelopeName ?? null, batch: detail?.batch === true })
       setShowQuickAdd(true)
     }
     window.addEventListener("openQuickAdd", handler)
@@ -81,7 +81,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
     params.delete("quickadd")
     const qs = params.toString()
     window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash)
-    window.dispatchEvent(new CustomEvent("openQuickAdd", { detail: { amount: null, type: "expense" } }))
+    window.dispatchEvent(new CustomEvent("openQuickAdd", { detail: { amount: null, type: "expense", batch: true } }))
   }, [pathname, hideSidebar])
 
   useEffect(() => {
@@ -286,6 +286,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
           initialKind={quickAddInitial?.kind}
           initialEnvelopeId={quickAddInitial?.envelopeId}
           initialEnvelopeName={quickAddInitial?.envelopeName}
+          batch={quickAddInitial?.batch ?? false}
         />
 
       </div>
