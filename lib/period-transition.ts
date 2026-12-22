@@ -1,5 +1,6 @@
 // ตัดสินว่าตอนขึ้นรอบใหม่ (งาน 5c) หน้าแรกต้องทำอะไร — pure function ไม่แตะ Supabase
 // วันที่เป็น string 'YYYY-MM-DD' เทียบด้วย string ตรงๆ ได้
+// ยังไม่มีรายรับ -> ไม่ถามยกยอดจนกว่าจะบันทึกรายรับ
 import type { Tx, Opening } from "./spendable"
 import { addDays } from "./income-schedule"
 import { isSavingKind } from "./savings"
@@ -42,8 +43,9 @@ export function getPeriodTransition(input: {
   const hasIncome = input.transactions.some(
     (t) => t.type === "income" && !isSavingKind(t.kind) && t.date >= payday && t.date >= opening.opening_date && t.date <= input.today
   )
-  if (!hasIncome && input.incomePromptDismissed !== payday) {
-    return { kind: "income-check", payday }
+  if (!hasIncome) {
+    if (input.incomePromptDismissed !== payday) return { kind: "income-check", payday }
+    return { kind: "none" }
   }
 
   // ขั้น 2: ยอดเหลือของรอบก่อน (opening_date ถึงวันก่อน payday)
