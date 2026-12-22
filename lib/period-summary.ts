@@ -25,8 +25,10 @@ export function summarizePeriod(
   for (const t of transactions) {
     if (!(t.date >= period.start && t.date <= period.end && t.date <= today)) continue
     if (isSavingKind(t.kind)) continue
-    if (t.type === "income") income += Number(t.amount)
-    else if (t.type === "expense") expense += Number(t.amount)
+    const amount = Number(t.amount)
+    if (!Number.isFinite(amount)) continue
+    if (t.type === "income") income += amount
+    else if (t.type === "expense") expense += amount
   }
   return { income, expense }
 }
@@ -43,8 +45,10 @@ export function summarizeExpenseByCategory(
     if (!(t.date >= period.start && t.date <= period.end && t.date <= today)) continue
     if (isSavingKind(t.kind)) continue
     if (t.type !== "expense") continue
+    const amount = Number(t.amount)
+    if (!Number.isFinite(amount)) continue
     const name = (t.category ?? "").trim() || "อื่นๆ"
-    totals.set(name, (totals.get(name) ?? 0) + Number(t.amount))
+    totals.set(name, (totals.get(name) ?? 0) + amount)
   }
   return Array.from(totals, ([category, amount]) => ({ category, amount }))
     .sort((a, b) => (b.amount !== a.amount ? b.amount - a.amount : a.category < b.category ? -1 : a.category > b.category ? 1 : 0))

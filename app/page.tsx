@@ -18,6 +18,8 @@ import { calcSpendable, getCurrentPeriod, toLegacyBudget } from "@/lib/spendable
 import { calcCarryIn } from "@/lib/period-carry-in"
 import { summarizePeriod } from "@/lib/period-summary"
 import { isSavingKind, computeSavingsTotals } from "@/lib/savings"
+import { calcFinancialScore } from "@/lib/financial-score"
+import { latestWithBalance } from "@/lib/latest-balance"
 import type { EnvelopeRow } from "@/lib/envelopes"
 import { noSpendCardState } from "@/lib/no-spend"
 import dynamic from "next/dynamic"
@@ -46,6 +48,7 @@ type Transaction = {
   category: string
   kind?: string | null
   envelope_id?: string | null
+  created_at?: string | null
 }
 
 type PayCycle = {
@@ -88,71 +91,6 @@ type ProfileState = {
 type IncomeSourceRow = IncomeSourceSchedule & { amount: number | string | null }
 
 const COLORS = ["#1D9E75", "#D85A30", "#378ADD", "#F59E0B", "#8B5CF6", "#EC4899", "#6B7280"]
-
-function calcFinancialScore(
-  cycleIncome: number,
-  cycleExpense: number,
-  cycleBalance: number,
-  assets: Asset[],
-  transactions: Transaction[],
-  liabilities: number
-) {
-  let score = 0
-  const details: { label: string; score: number; max: number; tip: string }[] = []
-
-  const savingRate = cycleIncome > 0 ? ((cycleIncome - cycleExpense) / cycleIncome) * 100 : 0
-  const savingScore = Math.max(0, Math.min(25, Math.round((savingRate / 20) * 25)))
-  details.push({
-    label: "อัตราออม", score: savingScore, max: 25,
-    tip: savingRate >= 20 ? "ออมเงินได้ดีมาก!" : savingRate <= 0 ? "รายจ่ายมากกว่ารายรับ ควรปรับแผน" : `ออมอยู่ ${savingRate.toFixed(1)}% เป้า 20%`
-  })
-  score += savingScore
-
-  const annualIncome = cycleIncome * 12
-  // ยังไม่มีรายรับในรอบนี้แต่มีหนี้ → หารด้วย 0 ไม่ได้ ให้คะแนนหนี้เป็น 0 แทนการแสดงว่าดีเยี่ยม
-  const noIncomeWithDebt = annualIncome === 0 && liabilities > 0
-  const debtRate = annualIncome > 0 ? (liabilities / annualIncome) * 100 : 0
-  const debtScore = noIncomeWithDebt ? 0 : debtRate <= 35 ? 25 : debtRate <= 50 ? 15 : debtRate <= 70 ? 8 : 0
-  details.push({
-  label: "ภาระหนี้สิน", score: debtScore, max: 25,
-  tip: noIncomeWithDebt
-    ? "มีหนี้แต่ยังไม่มีรายรับในรอบนี้ บันทึกรายรับเพื่อคำนวณภาระหนี้"
-    : debtRate <= 35 ? "ภาระหนี้อยู่ในเกณฑ์ดี" : `หนี้ ${debtRate.toFixed(1)}% ของรายได้ทั้งปี เป้า < 35%`
-})
-  score += debtScore
-
-  const liquidAssets = assets.filter(a => a.asset_group === "liquid").reduce((s, a) => s + Number(a.value), 0)
-  const monthlyExpenseAvg = cycleExpense || 1
-  const emergencyMonths = liquidAssets / monthlyExpenseAvg
-  const emergencyScore = emergencyMonths >= 6 ? 20 : Math.round((emergencyMonths / 6) * 20)
-  details.push({
-    label: "เงินสำรองฉุกเฉิน", score: emergencyScore, max: 20,
-    tip: emergencyMonths >= 6 ? "มีเงินสำรองเพียงพอ!" : `มีเงินสำรอง ${emergencyMonths.toFixed(1)} เดือน เป้า 6 เดือน`
-  })
-  score += emergencyScore
-
-  const cashflowScore = cycleBalance >= 0 ? 20 : 0
-  details.push({
-    label: "กระแสเงินสด", score: cashflowScore, max: 20,
-    tip: cycleBalance >= 0 ? "รายรับมากกว่ารายจ่าย ดีมาก!" : "รายจ่ายมากกว่ารายรับ ควรปรับแผน"
-  })
-  score += cashflowScore
-
-  const last7Days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date()
-    d.setDate(d.getDate() - i)
-    return d.toISOString().split("T")[0]
-  })
-  const activeDays = last7Days.filter(day => transactions.some(t => t.date === day)).length
-  const consistencyScore = Math.round((activeDays / 7) * 10)
-  details.push({
-    label: "ความสม่ำเสมอ", score: consistencyScore, max: 10,
-    tip: activeDays >= 5 ? "บันทึกสม่ำเสมอมาก!" : `บันทึก ${activeDays}/7 วัน ลองบันทึกทุกวัน`
-  })
-  score += consistencyScore
-
-  return { score: Math.max(0, Math.min(100, score)), details }
-}
 
 // แสดงเงินแบบมีเครื่องหมาย: ติดลบ -> -฿X, ใกล้ 0 (< 0.5) -> ฿0 ให้ตรงกับ roundZero ในสูตร
 const signedMoney = (x: number): string =>
@@ -269,7 +207,10 @@ export default function Dashboard() {
   const fetchOpening = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
+      if (!user) {
+        setOpeningError(true)
+        return
+      }
       const { data, error } = await supabase
         .from("opening_balances")
         .select("id, amount, entered_amount, opening_date, source, leftover, leftover_from, created_at")
@@ -320,7 +261,10 @@ export default function Dashboard() {
   const fetchData = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
+      if (!user) {
+        setDataError(true)
+        return
+      }
       const day = todayInBangkok()
       const seq = noSpendSeq.current
       const [txRes, cycleRes, assetRes, liabRes, catRes, srcRes, profRes, envRes, noSpendRes] = await Promise.all([
@@ -443,57 +387,62 @@ export default function Dashboard() {
     mode: "reset" | "mark",
     remember: CarryoverPref | null
   ): Promise<boolean> => {
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-      return false
-    }
-    if (mode === "reset") {
-      // กันเพิ่มแถวซ้ำ: ถ้าเคยเพิ่มแถว carryover ของวันเงินเข้านี้แล้ว (แต่บันทึกโปรไฟล์พลาด) ข้ามการเพิ่ม
-      const { data: existing, error: exError } = await supabase
-        .from("opening_balances")
-        .select("id")
-        .eq("user_id", user.id)
-        .eq("source", "carryover")
-        .eq("opening_date", payday)
-        .limit(1)
-      if (exError) {
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return false
       }
-      if (!existing || existing.length === 0) {
-        const { error: insError } = await supabase.from("opening_balances").insert({
-          user_id: user.id,
-          amount: 0,
-          entered_amount: 0,
-          opening_date: payday,
-          source: "carryover",
-          leftover,
-          leftover_from: prevStart,
-        })
-        if (insError) {
+      if (mode === "reset") {
+        // กันเพิ่มแถวซ้ำ: ถ้าเคยเพิ่มแถว carryover ของวันเงินเข้านี้แล้ว (แต่บันทึกโปรไฟล์พลาด) ข้ามการเพิ่ม
+        const { data: existing, error: exError } = await supabase
+          .from("opening_balances")
+          .select("id")
+          .eq("user_id", user.id)
+          .eq("source", "carryover")
+          .eq("opening_date", payday)
+          .limit(1)
+        if (exError) {
           showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
           return false
         }
-        window.dispatchEvent(new CustomEvent("openingBalanceChanged"))
+        if (!existing || existing.length === 0) {
+          const { error: insError } = await supabase.from("opening_balances").insert({
+            user_id: user.id,
+            amount: 0,
+            entered_amount: 0,
+            opening_date: payday,
+            source: "carryover",
+            leftover,
+            leftover_from: prevStart,
+          })
+          if (insError) {
+            showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+            return false
+          }
+          window.dispatchEvent(new CustomEvent("openingBalanceChanged"))
+        }
       }
-    }
-    const patch: { last_period_decided: string; carryover_pref?: CarryoverPref } = { last_period_decided: payday }
-    if (remember) patch.carryover_pref = remember
-    const { error: profUpError } = await supabase.from("financial_profile").upsert(
-      { user_id: user.id, ...patch, updated_at: new Date().toISOString() },
-      { onConflict: "user_id" }
-    )
-    if (profUpError) {
+      const patch: { last_period_decided: string; carryover_pref?: CarryoverPref } = { last_period_decided: payday }
+      if (remember) patch.carryover_pref = remember
+      const { error: profUpError } = await supabase.from("financial_profile").upsert(
+        { user_id: user.id, ...patch, updated_at: new Date().toISOString() },
+        { onConflict: "user_id" }
+      )
+      if (profUpError) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return false
+      }
+      setProfile(p => ({
+        carryover_pref: remember ?? p?.carryover_pref ?? null,
+        last_period_decided: payday,
+        income_prompt_dismissed: p?.income_prompt_dismissed ?? null,
+      }))
+      return true
+    } catch {
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
       return false
     }
-    setProfile(p => ({
-      carryover_pref: remember ?? p?.carryover_pref ?? null,
-      last_period_decided: payday,
-      income_prompt_dismissed: p?.income_prompt_dismissed ?? null,
-    }))
-    return true
   }, [])
 
   // การกระทำอัตโนมัติ (ไม่ต้องถามผู้ใช้): ยกยอดเสมอ / ไม่ยกเสมอ / ติดลบ / ศูนย์
@@ -513,10 +462,15 @@ export default function Dashboard() {
     if (!askCarry || transitionBusy.current) return
     transitionBusy.current = true
     setCarrySaving(true)
-    const ok = await applyDecision(askCarry.payday, askCarry.leftover, askCarry.prevStart, mode, remember ? (mode === "reset" ? "reset" : "carry") : null)
-    transitionBusy.current = false
-    setCarrySaving(false)
-    if (ok) showToast(mode === "reset" ? "เริ่มรอบใหม่โดยไม่ยกยอด" : "ยกยอดไปรอบนี้แล้ว", "success")
+    try {
+      const ok = await applyDecision(askCarry.payday, askCarry.leftover, askCarry.prevStart, mode, remember ? (mode === "reset" ? "reset" : "carry") : null)
+      if (ok) showToast(mode === "reset" ? "เริ่มรอบใหม่โดยไม่ยกยอด" : "ยกยอดไปรอบนี้แล้ว", "success")
+    } catch {
+      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
+      transitionBusy.current = false
+      setCarrySaving(false)
+    }
   }
 
   // ขั้น "เงินเข้าแล้วหรือยัง"
@@ -524,26 +478,30 @@ export default function Dashboard() {
   const handleIncomeNotYet = async () => {
     if (!incomeCheck || incomeCheckSaving) return
     setIncomeCheckSaving(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
+      const { error } = await supabase.from("financial_profile").upsert(
+        { user_id: user.id, income_prompt_dismissed: incomeCheck.payday, updated_at: new Date().toISOString() },
+        { onConflict: "user_id" }
+      )
+      if (error) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
+      setProfile(p => ({
+        carryover_pref: p?.carryover_pref ?? null,
+        last_period_decided: p?.last_period_decided ?? null,
+        income_prompt_dismissed: incomeCheck.payday,
+      }))
+    } catch {
+      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
       setIncomeCheckSaving(false)
-      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-      return
     }
-    const { error } = await supabase.from("financial_profile").upsert(
-      { user_id: user.id, income_prompt_dismissed: incomeCheck.payday, updated_at: new Date().toISOString() },
-      { onConflict: "user_id" }
-    )
-    setIncomeCheckSaving(false)
-    if (error) {
-      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-      return
-    }
-    setProfile(p => ({
-      carryover_pref: p?.carryover_pref ?? null,
-      last_period_decided: p?.last_period_decided ?? null,
-      income_prompt_dismissed: incomeCheck.payday,
-    }))
   }
   const handleIncomeRecord = () => {
     if (!incomeCheck) return
@@ -593,7 +551,7 @@ export default function Dashboard() {
   const spentPct = spend && spend.todayBudget > 0 ? Math.min(100, (spend.todayExpense / spend.todayBudget) * 100) : 100
 
   const totalLiabilities = liabilities.reduce((s, l) => s + Number(l.balance), 0)
-  const { score: financialScore, details: scoreDetails } = calcFinancialScore(cycleIncome, cycleExpense, cycleBalance, assets, transactions, totalLiabilities)
+  const { score: financialScore, details: scoreDetails } = calcFinancialScore(cycleIncome, cycleExpense, cycleBalance, assets, transactions, totalLiabilities, today)
   const scoreColor = getScoreColor(financialScore)
 
   // รอบก่อนหน้า: จบวันก่อนเริ่มรอบนี้ เริ่มที่วันเงินเข้าครั้งก่อนหน้านั้น (ไม่มี -> วันแรกของเดือน)
@@ -631,17 +589,12 @@ export default function Dashboard() {
     }
   })
 
-  const latest5 = transactions.slice(0, 5)
-  let runningBalance = transactions.reduce((s, t) => t.type === "income" ? s + Number(t.amount) : s - Number(t.amount), 0)
-  const latest5WithBalance = latest5.map((t) => {
-    const bal = runningBalance
-    if (t.type === "income") {
-      runningBalance -= Number(t.amount)
-    } else {
-      runningBalance += Number(t.amount)
-    }
-    return { ...t, balance: bal }
-  })
+  // ยอดคงเหลือไล่ย้อนจากยอดเดียวกับการ์ดหลัก (ไม่มียอดตั้งต้น -> "—")
+  const latest5WithBalance = latestWithBalance(
+    transactions,
+    today,
+    spend && activeOpening ? { balanceNow: spend.balanceNow, openingDate: activeOpening.opening_date } : null
+  )
 
   const removeNoSpend = async (day: string): Promise<void> => {
     if (noSpendBusy.current) return
@@ -1280,7 +1233,7 @@ export default function Dashboard() {
                       <td className={`px-4 py-3 font-semibold ${t.type === "income" ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
                         {t.type === "income" ? "+" : "-"}฿{formatAmount(Number(t.amount))}
                       </td>
-                      <td className="px-4 py-3 text-gray-700">{t.balance < 0 ? "-" : ""}฿{formatAmount(Math.abs(t.balance))}</td>
+                      <td className="px-4 py-3 text-gray-700">{t.balance === null ? "—" : signedMoney(t.balance)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1299,7 +1252,7 @@ export default function Dashboard() {
                     <p className={`text-sm font-semibold ${t.type === "income" ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
                       {t.type === "income" ? "+" : "-"}฿{formatAmount(Number(t.amount))}
                     </p>
-                    <p className="text-xs text-gray-400">คงเหลือ {t.balance < 0 ? "-" : ""}฿{formatAmount(Math.abs(t.balance))}</p>
+                    <p className="text-xs text-gray-400">คงเหลือ {t.balance === null ? "—" : signedMoney(t.balance)}</p>
                   </div>
                 </div>
               ))}

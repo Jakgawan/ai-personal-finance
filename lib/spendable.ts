@@ -24,7 +24,7 @@ export type EnvelopeInput = { id: string; name: string; amount: number | string;
 export type EnvelopeStatus = {
   id: string
   name: string
-  allocation: number // amount + carryIn
+  allocation: number // amount + carryIn (ต่ำสุด 0)
   spent: number // ใช้ไปแล้วในรอบ (รวมส่วนที่เกินซอง)
   remaining: number // max(0, allocation − spent)
   overBy: number // max(0, spent − allocation)
@@ -62,6 +62,11 @@ export type Spendable = {
 function safeAmount(v: number | string): number {
   const n = Number(v)
   return Number.isFinite(n) ? n : 0
+}
+
+// ยอดที่กันไว้ของซองในรอบนี้ = amount + carryIn และไม่ติดลบ
+function envelopeAllocation(e: EnvelopeInput): number {
+  return Math.max(0, safeAmount(e.amount) + safeAmount(e.carryIn ?? 0))
 }
 
 // รายการปกติ (ไม่ใช่จ่ายบิล/เก็บเงิน/ลงทุน) — เฉพาะรายการปกติเท่านั้นที่หักจากซองได้
@@ -161,7 +166,7 @@ export function calcSpendable(input: {
   let todayEnvelopeSpend = 0
   const spentByEnv = new Map<string, number>()
   const leftByEnv = new Map<string, number>() // ยอดซองที่ยังไม่ถูกใช้ระหว่างไล่ตามวันที่
-  for (const e of envList) leftByEnv.set(e.id, safeAmount(e.amount) + safeAmount(e.carryIn ?? 0))
+  for (const e of envList) leftByEnv.set(e.id, envelopeAllocation(e))
   envSpends.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.index - b.index))
   for (const sp of envSpends) {
     spentByEnv.set(sp.id, (spentByEnv.get(sp.id) ?? 0) + sp.amt)
@@ -182,7 +187,7 @@ export function calcSpendable(input: {
   }
   const envelopeStatuses: EnvelopeStatus[] = hasEnvelopes
     ? envList.map((e) => {
-        const allocation = safeAmount(e.amount) + safeAmount(e.carryIn ?? 0)
+        const allocation = envelopeAllocation(e)
         const spent = spentByEnv.get(e.id) ?? 0
         return {
           id: e.id,
