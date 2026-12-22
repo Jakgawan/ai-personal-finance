@@ -17,13 +17,22 @@ export type FetchAllResult<T, E> =
 // ไม่งั้นแถวอาจซ้ำ/หายระหว่างหน้า
 export async function fetchAllRows<T, E>(makeQuery: () => RangeableQuery<T, E>): Promise<FetchAllResult<T, E>> {
   const rows: T[] = []
+  // มีแถวถูกเพิ่มระหว่างอ่าน -> offset เลื่อน แถวเดิมโผล่ซ้ำหน้าถัดไป จึงตัดซ้ำด้วย id (ถ้ามี)
+  const seen = new Set<unknown>()
   for (let page = 0; page < MAX_PAGES; page++) {
     const from = page * PAGE_SIZE
     const { data, error } = await makeQuery().range(from, from + PAGE_SIZE - 1)
     // หน้าใดพลาด = ไม่คืนข้อมูลบางส่วน (ยอดเงินจากข้อมูลไม่ครบจะผิด)
     if (error) return { data: null, error }
     const batch = data ?? []
-    rows.push(...batch)
+    for (const row of batch) {
+      const id = (row as { id?: unknown } | null)?.id
+      if (id !== undefined && id !== null) {
+        if (seen.has(id)) continue
+        seen.add(id)
+      }
+      rows.push(row)
+    }
     if (batch.length < PAGE_SIZE) return { data: rows, error: null }
   }
   return { data: null, error: { message: `fetchAllRows: more than ${MAX_PAGES} pages` } }
