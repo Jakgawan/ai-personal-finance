@@ -31,8 +31,8 @@ vi.mock("@/lib/supabase", () => {
     then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(value).then(res, rej),
   })
   return {
+    getCurrentUser: async () => ({ id: "u1" }),
     supabase: {
-      auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
       from: (table: string) => ({
         select: () => {
           const q = {

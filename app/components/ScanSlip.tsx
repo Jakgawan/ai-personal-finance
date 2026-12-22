@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect, useCallback } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { Camera, CheckCircle2, Loader2, Mail, X } from "lucide-react"
 import { showToast } from "./Toast"
 import { todayInBangkok } from "@/lib/income-schedule"
@@ -43,9 +43,10 @@ export default function ScanSlip({ onSuccess }: { onSuccess?: () => void }) {
 
 useEffect(() => {
   const fetchCats = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
-    const { data } = await supabase.from("categories").select("*").eq("user_id", user.id)
+    const { data, error } = await supabase.from("categories").select("*").eq("user_id", user.id)
+    if (error) return
     setCategories(data || [])
   }
   fetchCats()
@@ -57,7 +58,7 @@ useEffect(() => {
     let cancelled = false
     const loadEnvelopes = async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser()
+        const user = await getCurrentUser()
         if (!user || cancelled) return
         const { data, error } = await supabase
           .from("envelopes")
@@ -166,7 +167,7 @@ useEffect(() => {
       return
     }
     setSaving(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       setSaving(false)
       return

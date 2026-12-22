@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { Plus, Pencil, Archive } from "lucide-react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { formatAmount } from "@/lib/daily-budget"
@@ -46,7 +46,7 @@ export default function EnvelopesSection() {
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         setLoadError(true)
         return
@@ -142,7 +142,7 @@ export default function EnvelopesSection() {
   const handleSave = async () => {
     if (!form || !canSave || amountNum === null || nameClean === null) return
     setSaving(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       setSaving(false)
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
@@ -165,7 +165,7 @@ export default function EnvelopesSection() {
   const handleArchive = async () => {
     if (!archiveTarget || archiving) return
     setArchiving(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       setArchiving(false)
       showToast("เก็บซองไม่สำเร็จ ลองใหม่อีกครั้ง", "error")

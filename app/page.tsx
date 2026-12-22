@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
 import { Lightbulb, Scale, X, Wallet, TriangleAlert, RefreshCw, Eye, EyeOff, PiggyBank, Mail, CircleCheck } from "lucide-react"
@@ -152,7 +152,7 @@ export default function Dashboard() {
 
   const loadSavingsProfile = async (): Promise<void> => {
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) return
       const { data, error } = await supabase
         .from("financial_profile")
@@ -183,7 +183,7 @@ export default function Dashboard() {
     const next = !previous
     setHideSaving(next)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         setHideSaving(previous)
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
@@ -216,7 +216,7 @@ export default function Dashboard() {
   // โหลดยอดเงินตั้งต้น (งาน 4: เก็บข้อมูลและจุดเข้าปรับยอดเท่านั้น ยังไม่ใช้คำนวณ)
   const fetchOpening = useCallback(async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         setOpeningError(true)
         return
@@ -270,7 +270,7 @@ export default function Dashboard() {
   // ดึงข้อมูลทั้งหมด — แยกเป็น callback เพื่อเรียกซ้ำได้ตอนบันทึกรายการใหม่ (event transactionAdded)
   const fetchData = useCallback(async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         setDataError(true)
         return
@@ -374,7 +374,7 @@ export default function Dashboard() {
       const map = new Map<string, number>()
       let ok = false // true = รู้ยอดยกมาของรอบนี้ครบแล้ว
       try {
-        const { data: { user } } = await supabase.auth.getUser()
+        const user = await getCurrentUser()
         if (!user) return
         const { data, error } = await supabase
           .from("envelope_period_balances")
@@ -482,7 +482,7 @@ export default function Dashboard() {
     envelopeCarryTotal: number
   ): Promise<boolean> => {
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return false
@@ -581,7 +581,7 @@ export default function Dashboard() {
     if (!incomeCheck || incomeCheckSaving) return
     setIncomeCheckSaving(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return
@@ -700,7 +700,7 @@ export default function Dashboard() {
     noSpendBusy.current = true
     setNoSpendSaving(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return

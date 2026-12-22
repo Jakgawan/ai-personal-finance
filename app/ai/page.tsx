@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import Link from "next/link"
 import ReactMarkdown from "react-markdown"
 import ConfirmModal from "@/app/components/ConfirmModal"
@@ -51,7 +51,7 @@ export default function AIChatPage() {
   }, [messages])
 
   const loadHistory = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
     const { data, error } = await supabase
       .from("chat_history")
@@ -71,7 +71,7 @@ export default function AIChatPage() {
 
   const loadFinancialContext = async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         setFinancialContext(CONTEXT_LOAD_FAILED)
         return
@@ -146,7 +146,7 @@ export default function AIChatPage() {
     setInput("")
     setLoading(true)
 
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
 
     const { error: userSaveError } = await supabase.from("chat_history").insert({
       user_id: user?.id,
@@ -200,7 +200,7 @@ export default function AIChatPage() {
       message: "ล้างประวัติการสนทนาทั้งหมด?",
       onConfirm: async () => {
         setConfirmState(null)
-        const { data: { user } } = await supabase.auth.getUser()
+        const user = await getCurrentUser()
         if (!user) return
         const { error } = await supabase.from("chat_history").delete().eq("user_id", user.id)
         if (error) {

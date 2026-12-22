@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { Wallet, Loader2, ArrowLeft, CalendarClock } from "lucide-react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import { getNextIncomeDate, todayInBangkok, formatDateLabel, addDays } from "@/lib/income-schedule"
 import { parseMoneyInput, openingAmountForNow } from "@/lib/opening-balance"
@@ -37,7 +37,7 @@ export default function OnboardingPage() {
 
   useEffect(() => {
     const check = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         setChecking(false)
         return
@@ -89,7 +89,7 @@ export default function OnboardingPage() {
   const handleSubmit = async () => {
     if (saving || !step1Valid || !step2Valid || amount === null) return
     setSaving(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       setSaving(false)
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")

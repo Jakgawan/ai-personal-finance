@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { showToast } from "@/app/components/Toast"
 import { Lightbulb } from "lucide-react"
@@ -65,15 +65,17 @@ export default function BalanceSheetPage() {
   const [activeTab, setActiveTab] = useState<"assets" | "liabilities">("assets")
 
   const fetchAll = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
-    const [{ data: a }, { data: l }, { data: p }] = await Promise.all([
+    const [{ data: a, error: aError }, { data: l, error: lError }, { data: p, error: pError }] = await Promise.all([
       supabase.from("assets").select("*").eq("user_id", user.id).order("asset_group"),
       supabase.from("liabilities_long").select("*").eq("user_id", user.id),
       supabase.from("financial_profile").select("*").eq("user_id", user.id).maybeSingle(),
     ])
-    setAssets((a || []) as Asset[])
-    setLiabilities((l || []) as Liability[])
+    // อ่านพลาด -> คงรายการเดิมไว้ ไม่ทับด้วยค่าว่าง
+    if (aError || lError || pError) showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    if (!aError) setAssets((a || []) as Asset[])
+    if (!lError) setLiabilities((l || []) as Liability[])
     if (p) {
   setMonthlyIncome(Number(p.monthly_income) || 0)
   setMonthlyExpense(Number(p.monthly_expense) || 0)
@@ -90,7 +92,7 @@ export default function BalanceSheetPage() {
     let cancelled = false
     const load = async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser()
+        const user = await getCurrentUser()
         if (!user || cancelled) return
         const today = todayInBangkok()
         const monthStart = `${today.slice(0, 7)}-01`
@@ -206,7 +208,7 @@ export default function BalanceSheetPage() {
 
   const saveAsset = async () => {
     if (!assetName || !assetValue) return
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
     let writeError: { message: string } | null
     if (editAsset) {
@@ -251,7 +253,7 @@ export default function BalanceSheetPage() {
 
   const saveLiab = async () => {
     if (!liabName || !liabBalance) return
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       return
     }
@@ -300,7 +302,7 @@ export default function BalanceSheetPage() {
 
   // บันทึกรายได้/รายจ่ายต่อเดือนลง financial_profile
   const saveProfile = async () => {
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) return
   const { error } = await supabase.from("financial_profile").upsert({
     user_id: user.id,
@@ -533,7 +535,7 @@ export default function BalanceSheetPage() {
     <button onClick={async () => {
       const prevOccupation = occupation
       setOccupation("salaried")
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (user) {
         const { error } = await supabase.from("financial_profile").upsert({ user_id: user.id, occupation: "salaried", updated_at: new Date().toISOString() })
         if (error) {
@@ -548,7 +550,7 @@ export default function BalanceSheetPage() {
     <button onClick={async () => {
       const prevOccupation = occupation
       setOccupation("freelance")
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (user) {
         const { error } = await supabase.from("financial_profile").upsert({ user_id: user.id, occupation: "freelance", updated_at: new Date().toISOString() })
         if (error) {

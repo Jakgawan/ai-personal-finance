@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { getNextIncomeDate, todayInBangkok, formatDateLabel, earlyPaydayFromProfile, type EarlyPayday } from "@/lib/income-schedule"
@@ -70,7 +70,7 @@ export default function IncomeSourcesSection() {
   const [deleteTarget, setDeleteTarget] = useState<IncomeSource | null>(null)
 
   const load = useCallback(async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
     const [srcRes, profRes, cycRes, obRes] = await Promise.all([
       supabase
@@ -195,7 +195,7 @@ export default function IncomeSourcesSection() {
       const { error } = await supabase.from("income_sources").update(payload).eq("id", editId)
       errored = !!error
     } else {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         setSaving(false)
@@ -232,7 +232,7 @@ export default function IncomeSourcesSection() {
   const saveTargetDate = async (value: string | null) => {
     if (targetSaving) return
     setTargetSaving(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       setTargetSaving(false)
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
@@ -258,7 +258,7 @@ export default function IncomeSourcesSection() {
     const before = carryPref
     setCarryPref(value)
     setPrefSaving(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       setPrefSaving(false)
       setCarryPref(before)

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { CircleCheck } from "lucide-react"
 
 export default function ProfileSection() {
@@ -13,7 +13,7 @@ export default function ProfileSection() {
 
   useEffect(() => {
     const getProfile = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (user) {
         setEmail(user.email || "")
         setName(user.user_metadata?.name || "")

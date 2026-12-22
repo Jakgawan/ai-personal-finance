@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { fetchAllRows } from "@/lib/fetch-all"
 import { computeSavingsTotals, isSavingKind, wouldOverdraw, type SavingsTx } from "@/lib/savings"
 
@@ -25,7 +25,7 @@ export function useWithdrawWarning(params: {
     if (!needs) return
     let cancelled = false
     const load = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user || cancelled) return
       const [txRes, profRes] = await Promise.all([
         fetchAllRows(() =>

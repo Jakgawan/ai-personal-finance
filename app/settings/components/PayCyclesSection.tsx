@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { Lightbulb, Check } from "lucide-react"
 import { showToast } from "@/app/components/Toast"
 import { isValidCycleDay } from "@/lib/cycle-day"
@@ -22,13 +22,17 @@ export default function PayCyclesSection() {
   const [editId, setEditId] = useState<string | null>(null)
 
   const fetchCycles = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("pay_cycles")
       .select("*")
       .eq("user_id", user.id)
       .order("start_day")
+    if (error) {
+      showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+      return
+    }
     setCycles(data || [])
   }
 
@@ -42,7 +46,7 @@ export default function PayCyclesSection() {
     }
     setLoading(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return

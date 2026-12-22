@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import { isValidDateString } from "./date-valid"
 
@@ -123,7 +123,7 @@ async function runProcessDueRecurring(): Promise<{ created: CreatedLog[]; errors
   const created: CreatedLog[] = []
   let errors = 0
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) return { created, errors }
 
   const today = todayLocal()

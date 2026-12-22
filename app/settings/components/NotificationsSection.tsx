@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react"
 import { BellRing } from "lucide-react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import { isAllowedPushEndpoint } from "@/lib/push-endpoint"
 
@@ -35,7 +35,7 @@ export default function NotificationsSection() {
     let cancelled = false
     const load = async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser()
+        const user = await getCurrentUser()
         if (!user) return
         const { data, error } = await supabase
           .from("financial_profile")
@@ -71,7 +71,7 @@ export default function NotificationsSection() {
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
     }
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         fail()
         return
@@ -172,7 +172,7 @@ export default function NotificationsSection() {
         applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
       })
       const json = sub.toJSON()
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user || !json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
         throw new Error("missing data")
       }

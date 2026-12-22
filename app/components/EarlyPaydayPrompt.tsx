@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import { formatThaiShortDate } from "@/lib/daily-budget"
 import { shouldAskEarlyPayday, todayInBangkok } from "@/lib/income-schedule"
@@ -17,7 +17,7 @@ export default function EarlyPaydayPrompt() {
   useEffect(() => {
     const check = async (date: string): Promise<void> => {
       try {
-        const { data: { user } } = await supabase.auth.getUser()
+        const user = await getCurrentUser()
         if (!user) return
         const [srcRes, cycRes, profRes] = await Promise.all([
           supabase.from("income_sources").select("schedule_type, monthly_days").eq("user_id", user.id),

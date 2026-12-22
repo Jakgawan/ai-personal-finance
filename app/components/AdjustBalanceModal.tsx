@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { Scale, X, Loader2 } from "lucide-react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import { todayInBangkok } from "@/lib/income-schedule"
 import { parseMoneyInput, openingAmountForNow } from "@/lib/opening-balance"
@@ -41,7 +41,7 @@ export default function AdjustBalanceModal({ open, onClose, onSaved }: Props) {
     if (!valid || num === null || saving) return
     setSaving(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return

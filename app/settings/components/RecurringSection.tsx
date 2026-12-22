@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { User, Building2, AlertTriangle, CircleCheck, X } from "lucide-react"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { showToast } from "@/app/components/Toast"
@@ -53,16 +53,17 @@ export default function RecurringSection() {
   const [businessId, setBusinessId] = useState<string>("")
 
   const fetchAll = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
 
-    const [{ data: rec }, { data: biz }] = await Promise.all([
+    const [{ data: rec, error: recError }, { data: biz, error: bizError }] = await Promise.all([
       supabase.from("recurring_transactions").select("*").eq("user_id", user.id).order("next_date"),
       supabase.from("businesses").select("*").eq("user_id", user.id),
     ])
 
-    setItems(rec || [])
-    setBusinesses(biz || [])
+    if (recError || bizError) showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    if (!recError) setItems(rec || [])
+    if (!bizError) setBusinesses(biz || [])
   }
 
   const processRecurring = async () => {
@@ -113,7 +114,7 @@ export default function RecurringSection() {
     }
     setLoading(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return

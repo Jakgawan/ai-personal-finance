@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { removePushSubscriptionOnSignOut } from "@/lib/push-client"
 import { LayoutDashboard, ListOrdered, CalendarDays, Scale, MessageCircle, Settings, LogOut, Menu, Wallet, ChevronLeft } from "lucide-react"
 import QuickAddModal from "./QuickAddModal"
@@ -96,7 +96,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
   // สร้างหมวดจากฟอร์มจด -> โหลดเฉพาะหมวดหมู่ใหม่ (error = ไม่ทำอะไร)
   useEffect(() => {
     const handler = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) return
       const { data, error } = await supabase.from("categories").select("*").eq("user_id", user.id)
       if (error || !data) return
@@ -108,7 +108,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const fetchData = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) return
       const [{ data: catData }, { data: cycleData }, { data: profileData, error: profileError }] = await Promise.all([
         supabase.from("categories").select("*").eq("user_id", user.id),

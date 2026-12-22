@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import React from "react"
 import { ClipboardList, BarChart2, Copy, Trash2, ChevronLeft, ChevronRight, X, ArrowRight } from "lucide-react"
 import ConfirmModal from "@/app/components/ConfirmModal"
@@ -76,15 +76,22 @@ export default function PlanningPage() {
   const [confirmState, setConfirmState] = useState<{ message: string; onConfirm: () => void } | null>(null)
 
   const fetchItems = async () => {
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) { setLoading(false); return }
-  const [{ data }, { data: catData }] = await Promise.all([
+  const [{ data, error }, { data: catData, error: catError }] = await Promise.all([
     supabase.from("planning_items").select("*").eq("user_id", user.id).eq("year", year).order("section"),
     supabase.from("categories").select("*").eq("user_id", user.id),
   ])
-  setItems((data || []) as PlanItem[])
-  setItemsYear(year)
-  setCategories(catData || [])
+  if (error || catError) showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+  // อ่านพลาด -> คงรายการเดิมไว้ เฉพาะเมื่อเป็นปีเดียวกัน (ไม่เอาข้อมูลปีอื่นมาแสดงใต้ปีใหม่)
+  if (!error) {
+    setItems((data || []) as PlanItem[])
+    setItemsYear(year)
+  } else if (itemsYear !== year) {
+    setItems([])
+    setItemsYear(null)
+  }
+  if (!catError) setCategories(catData || [])
   setLoading(false)
 }
 
@@ -121,7 +128,7 @@ export default function PlanningPage() {
 }
   const saveNewItem = async () => {
   if (!addName) return
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) return
   const { error } = await supabase.from("planning_items").insert({
     user_id: user.id, year, section: addSection,
@@ -145,7 +152,7 @@ export default function PlanningPage() {
 }
 
 const doCopyMonth = async () => {
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) return
 
   // ถ้า copy ข้ามปี ต้องดึง items ของปีต้นทาง
@@ -310,7 +317,7 @@ const doResetMonth = async () => {
       message: "โหลด template Money Coach? รายการที่มีอยู่จะยังคงอยู่",
       onConfirm: async () => {
         setConfirmState(null)
-        const { data: { user } } = await supabase.auth.getUser()
+        const user = await getCurrentUser()
         if (!user) return
         const { error } = await supabase.from("planning_items").insert(
           TEMPLATE_ITEMS.map(item => ({

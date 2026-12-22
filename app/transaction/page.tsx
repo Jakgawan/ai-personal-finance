@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import ExportPDF from "@/app/components/ExportPDF"
 import { formatDate } from "@/lib/utils"
 import ScanSlip from "@/app/components/ScanSlip"
@@ -91,7 +91,7 @@ export default function TransactionPage() {
   // สำคัญ: order by date DESC แล้วตามด้วย created_at DESC
   // เพื่อให้รายการล่าสุดอยู่บนสุดเสมอ แม้วันที่เดียวกัน
   const fetchAll = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
 
     const [txRes, catRes, cycleRes, envRes] = await Promise.all([
@@ -132,7 +132,7 @@ export default function TransactionPage() {
   // ยอดตั้งต้นที่ใช้อยู่ (แถว created_at ล่าสุด) — ไว้ติดป้ายรายการที่อยู่ก่อนวันตั้งยอด
   useEffect(() => {
     const loadOpening = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) return
       const { data, error } = await supabase
         .from("opening_balances")
@@ -253,7 +253,7 @@ export default function TransactionPage() {
     }
     setLoading(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return

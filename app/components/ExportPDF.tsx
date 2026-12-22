@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { FileText, Loader2 } from "lucide-react"
 import { isSavingKind } from "@/lib/savings"
 import { kindLabel } from "@/lib/kind-label"
@@ -26,7 +26,7 @@ export default function ExportPDF() {
   const generatePDF = async () => {
     setLoading(true)
     try {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
 
     const { data: tx, error: txError } = await fetchAllRows(() =>

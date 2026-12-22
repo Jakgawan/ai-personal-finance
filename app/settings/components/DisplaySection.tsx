@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 
 export default function DisplaySection() {
@@ -12,7 +12,7 @@ export default function DisplaySection() {
 
   useEffect(() => {
     const load = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) return
       const { data } = await supabase
         .from("financial_profile")
@@ -33,7 +33,7 @@ export default function DisplaySection() {
     window.dispatchEvent(new CustomEvent("profileModeChanged", { detail: { mode: next } }))
 
     setModeSaving(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       setMode(prev)
       window.dispatchEvent(new CustomEvent("profileModeChanged", { detail: { mode: prev } }))
@@ -68,7 +68,7 @@ export default function DisplaySection() {
 
     setLoading(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         rollback()
         return

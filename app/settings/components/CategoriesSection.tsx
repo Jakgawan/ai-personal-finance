@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { Lightbulb, ClipboardList } from "lucide-react"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import CategoryIcon from "@/app/components/CategoryIcon"
@@ -48,7 +48,7 @@ const handleLoadTemplate = () => {
     message: "โหลด template หมวดหมู่? (จะเพิ่มเข้าไปในรายการที่มีอยู่)",
     onConfirm: async () => {
       setConfirmState(null)
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) return
 
       const { error } = await supabase.from("categories").insert(
@@ -67,13 +67,17 @@ const handleLoadTemplate = () => {
 }
 
   const fetchCategories = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("categories")
       .select("*")
       .eq("user_id", user.id)
       .order("type")
+    if (error) {
+      showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+      return
+    }
     setCategories(data || [])
   }
 
@@ -83,7 +87,7 @@ const handleLoadTemplate = () => {
     if (!name) return
     setLoading(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return

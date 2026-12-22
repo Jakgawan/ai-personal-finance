@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef, useCallback } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { Plus, Loader2, X, ChevronDown, ChevronUp, Camera, Mail } from "lucide-react"
 import KindSelector, { type FormKind } from "./KindSelector"
 import { useWithdrawWarning } from "./useWithdrawWarning"
@@ -112,7 +112,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   useEffect(() => {
     if (!open || mode !== "full") return
     const loadUsage = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) return
       const { data } = await supabase
         .from("transactions")
@@ -131,7 +131,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     if (!open) return
     let cancelled = false
     const loadRecent = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user || cancelled) return
       const d = new Date()
       d.setDate(d.getDate() - 29)
@@ -162,7 +162,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     let cancelled = false
     const loadEnvelopes = async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser()
+        const user = await getCurrentUser()
         if (cancelled) return
         if (!user) {
           setEnvelopeLoad("error")
@@ -203,7 +203,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     if (!open || !batch) return
     let cancelled = false
     const loadToday = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (cancelled) return
       if (!user) {
         setTodayStatus("error")
@@ -367,7 +367,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     const session = batchSessionRef.current
     try {
       setLoading(true)
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return
@@ -468,7 +468,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     const myId = createReqRef.current
     setCreatingCategory(true)
     const newName = trimmedSearch
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (myId !== createReqRef.current) return
     if (!user) {
       showToast("สร้างหมวดไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
@@ -639,7 +639,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     const session = batchSessionRef.current
     try {
       setLoading(true)
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return
