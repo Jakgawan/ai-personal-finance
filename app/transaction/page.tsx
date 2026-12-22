@@ -7,7 +7,7 @@ import { formatDate } from "@/lib/utils"
 import ScanSlip from "@/app/components/ScanSlip"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { showToast } from "@/app/components/Toast"
-import { BarChart2, CalendarDays, List, ChevronLeft, ChevronRight, Info } from "lucide-react"
+import { BarChart2, CalendarDays, List, ChevronLeft, ChevronRight, Info, Mail } from "lucide-react"
 import KindBadge from "@/app/components/KindBadge"
 import KindSelector, { type FormKind } from "@/app/components/KindSelector"
 import { useWithdrawWarning } from "@/app/components/useWithdrawWarning"
@@ -17,6 +17,7 @@ import { isSavingKind } from "@/lib/savings"
 import { formatAmount } from "@/lib/daily-budget"
 import { todayLocal } from "@/lib/recurring"
 import { buildTxUpdatePayload } from "@/lib/tx-payload"
+import { fetchAllRows } from "@/lib/fetch-all"
 
 type Transaction = {
   id: string
@@ -28,7 +29,10 @@ type Transaction = {
   cycle_id: string | null
   note: string | null
   kind?: string | null
+  envelope_id?: string | null
 }
+
+type EnvelopeInfo = { id: string; name: string; archived_at: string | null }
 
 type Category = {
   id: string
@@ -72,6 +76,9 @@ export default function TransactionPage() {
   const [note, setNote] = useState("")
   const [kind, setKind] = useState<FormKind>("regular")
   const [loading, setLoading] = useState(false)
+  // ซองทั้งหมดรวมที่ลบแล้ว (ไว้แสดงชื่อ) — null = ยังไม่โหลด/โหลดพลาด -> ซ่อนชิปและป้าย
+  const [envelopes, setEnvelopes] = useState<EnvelopeInfo[] | null>(null)
+  const [envelopeId, setEnvelopeId] = useState("")
 
   const [initialLoading, setInitialLoading] = useState(true)
   const [openingDate, setOpeningDate] = useState<string | null>(null)
@@ -87,21 +94,36 @@ export default function TransactionPage() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
 
-    const [{ data: txData }, { data: catData }, { data: cycleData }] = await Promise.all([
-      supabase
-        .from("transactions")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("date", { ascending: false })
-        .order("created_at", { ascending: false }),
+    const [txRes, catRes, cycleRes, envRes] = await Promise.all([
+      fetchAllRows(() =>
+        supabase
+          .from("transactions")
+          .select("*")
+          .eq("user_id", user.id)
+          .order("date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+      ),
       supabase.from("categories").select("*").eq("user_id", user.id),
       supabase.from("pay_cycles").select("*").eq("user_id", user.id),
+      supabase
+        .from("envelopes")
+        .select("id, name, archived_at")
+        .eq("user_id", user.id)
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: true }),
     ])
 
     // setTransactions trigger re-render ทันทีที่ได้ข้อมูลใหม่
-    setTransactions(txData || [])
-    setCategories(catData || [])
-    setCycles(cycleData || [])
+    // อ่านพลาด -> คงรายการเดิมไว้ ไม่ทับด้วยค่าว่าง
+    if (txRes.error || catRes.error || cycleRes.error) {
+      showToast("โหลดรายการไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    }
+    if (!txRes.error) setTransactions(txRes.data || [])
+    if (!catRes.error) setCategories(catRes.data || [])
+    if (!cycleRes.error) setCycles(cycleRes.data || [])
+    // ซองโหลดพลาดไม่บล็อกการบันทึก: ไม่ส่ง envelope_id รายการเดิมจึงคงซองไว้
+    setEnvelopes(envRes.error ? null : ((envRes.data || []) as EnvelopeInfo[]))
     setInitialLoading(false)
   }
 
@@ -184,6 +206,7 @@ export default function TransactionPage() {
     setType("expense")
     setCategory(""); setCycleId(""); setNote("")
     setKind("regular")
+    setEnvelopeId("")
     setShowModal(true)
   }
 
@@ -194,6 +217,7 @@ export default function TransactionPage() {
     setKind(
       t.kind === "bill_payment" || t.kind === "saving" || t.kind === "investment" ? t.kind : "regular"
     )
+    setEnvelopeId(t.envelope_id || "")
     setShowModal(true)
   }
 
@@ -210,6 +234,16 @@ export default function TransactionPage() {
     amount: amountNum,
     excludeId: editId,
   })
+
+  const envelopeName = (id: string | null | undefined): string =>
+    (id && envelopes?.find(e => e.id === id)?.name) || ""
+
+  // ซองเดิมของรายการที่กำลังแก้ ("" = ไม่มี/กำลังเพิ่มใหม่)
+  const originalEnvelopeId: string = (editId && transactions.find(t => t.id === editId)?.envelope_id) || ""
+  const envelopeChoices: { id: string; name: string; archived: boolean }[] = (envelopes || [])
+    .filter(e => !e.archived_at || e.id === originalEnvelopeId)
+    .map(e => ({ id: e.id, name: e.name, archived: !!e.archived_at }))
+  const showEnvelopeRow = type === "expense" && kind === "regular" && envelopeChoices.length > 0
 
   const handleSubmit = async () => {
     if (!name) return
@@ -230,15 +264,20 @@ export default function TransactionPage() {
         cycle_id: cycleId || null, note: note || null, user_id: user.id,
         kind,
       })
+      // payload ที่ไม่มีคีย์ envelope_id = รายจ่ายปกติ: ส่งซองเฉพาะเมื่อผู้ใช้เปลี่ยน (ไม่งั้นคงของเดิม)
+      const row: Omit<typeof payload, "envelope_id"> & { envelope_id?: string | null } =
+        !("envelope_id" in payload) && envelopes !== null && envelopeId !== originalEnvelopeId
+          ? { ...payload, envelope_id: envelopeId || null }
+          : payload
 
       if (editId) {
-        const { error } = await supabase.from("transactions").update(payload).eq("id", editId)
+        const { error } = await supabase.from("transactions").update(row).eq("id", editId)
         if (error) {
           showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
           return
         }
       } else {
-        const { error } = await supabase.from("transactions").insert(payload)
+        const { error } = await supabase.from("transactions").insert(row)
         if (error) {
           showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
           return
@@ -479,6 +518,11 @@ export default function TransactionPage() {
                           <span className="inline-flex items-center gap-1.5 flex-wrap">
                             {t.name}
                             <KindBadge kind={t.kind} type={t.type} />
+                            {envelopeName(t.envelope_id) && (
+                              <span className="inline-flex items-center gap-1 text-xs font-normal text-[#378ADD]">
+                                <Mail size={12} className="shrink-0" /> {envelopeName(t.envelope_id)}
+                              </span>
+                            )}
                           </span>
                           {openingDate && t.date < openingDate && (
                             <span className="mt-0.5 flex items-center gap-1 text-xs font-normal text-gray-400">
@@ -596,9 +640,14 @@ export default function TransactionPage() {
                     {selectedDayTx.map(t => (
                       <div key={t.id} className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
                         <div>
-                          <p className="text-sm font-medium text-gray-800 flex items-center gap-1.5">
+                          <p className="text-sm font-medium text-gray-800 flex items-center gap-1.5 flex-wrap">
                             {t.name}
                             <KindBadge kind={t.kind} type={t.type} />
+                            {envelopeName(t.envelope_id) && (
+                              <span className="inline-flex items-center gap-1 text-xs font-normal text-[#378ADD]">
+                                <Mail size={12} className="shrink-0" /> {envelopeName(t.envelope_id)}
+                              </span>
+                            )}
                           </p>
                           <p className="text-xs text-gray-400">{t.category || "-"}</p>
                         </div>
@@ -620,6 +669,7 @@ export default function TransactionPage() {
                     setType("expense")
                     setCategory(""); setCycleId(""); setNote("")
                     setKind("regular")
+                    setEnvelopeId("")
                     setShowModal(true)
                   }}
                   className="w-full mt-4 border border-dashed border-gray-300 text-gray-500 rounded-lg py-2 text-sm hover:border-[#1D9E75] hover:text-[#1D9E75] transition-colors"
@@ -651,6 +701,34 @@ export default function TransactionPage() {
                 </button>
               </div>
               <KindSelector type={type === "income" ? "income" : "expense"} kind={kind} onChange={setKind} />
+              {showEnvelopeRow && (
+                <div>
+                  <p className="text-xs text-gray-500 mb-1 flex items-center gap-1"><Mail size={12} /> ซองเงิน</p>
+                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="ซองเงิน">
+                    {[{ id: "", name: "ไม่ใช้ซอง", archived: false }, ...envelopeChoices].map(e => {
+                      const selected = envelopeId === e.id
+                      return (
+                        <button
+                          key={e.id || "none"}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          disabled={e.archived}
+                          onClick={() => setEnvelopeId(e.id)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[0.875rem] max-w-full disabled:opacity-60 ${
+                            selected
+                              ? "border bg-[#378ADD] border-[#378ADD] text-white"
+                              : "border bg-white border-gray-200 text-gray-600"
+                          }`}
+                        >
+                          <span className="truncate">{e.name}</span>
+                          {e.archived && <span className="shrink-0">(ลบแล้ว)</span>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
               <input placeholder="วันที่" type="date" value={date} onChange={(e) => setDate(e.target.value)}
                 className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9E75] text-gray-800" />
               <input placeholder="ชื่อรายการ" value={name} onChange={(e) => setName(e.target.value)}
