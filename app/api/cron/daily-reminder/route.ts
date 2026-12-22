@@ -7,11 +7,13 @@ import {
   buildReminderMessage,
   computeReminderSpendable,
   reminderTxSince,
+  type ReminderCarryIn,
+  type ReminderEnvelope,
   type ReminderMessage,
   type ReminderOpeningRow,
 } from "@/lib/reminder-message"
 import { earlyPaydayFromProfile, type IncomeSourceSchedule, type PayCycleLike } from "@/lib/income-schedule"
-import type { EnvelopeInput, Tx } from "@/lib/spendable"
+import type { Tx } from "@/lib/spendable"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -90,8 +92,8 @@ async function loadMessages(
       admin.from("financial_profile").select("user_id, target_date, hide_reminder_amount, early_payday, early_payday_for")
         .in("user_id", ids).order("user_id", { ascending: true }).range(from, to)
     ),
-    fetchAll<Owned<EnvelopeInput>>((from, to) =>
-      admin.from("envelopes").select("id, name, amount, user_id")
+    fetchAll<Owned<ReminderEnvelope>>((from, to) =>
+      admin.from("envelopes").select("id, name, amount, carry_over, user_id")
         .in("user_id", ids).is("archived_at", null).order("id", { ascending: true }).range(from, to)
     ),
   ])
@@ -126,12 +128,25 @@ async function loadMessages(
   }
   const txBy = groupByUser(transactions)
 
+  // เงินยกมาของซอง (อ่านอย่างเดียว หน้าแรกเป็นคนบันทึก) — since ไม่เกินวันเริ่มรอบของทุกคนที่มีซอง
+  // อ่านพลาด throw เหมือนการอ่านอื่น -> ใช้ข้อความเดิมแบบไม่มียอด
+  let carryIns: Owned<ReminderCarryIn>[] = []
+  if (since !== null && envelopes.some((e) => e.carry_over)) {
+    const sinceDate: string = since
+    carryIns = await fetchAll<Owned<ReminderCarryIn>>((from, to) =>
+      admin.from("envelope_period_balances").select("user_id, envelope_id, period_start, carry_in")
+        .in("user_id", ids).gte("period_start", sinceDate).order("id", { ascending: true }).range(from, to)
+    )
+  }
+  const carryBy = groupByUser(carryIns)
+
   const messages = new Map<string, ReminderMessage>()
   for (const id of ids) {
     const profile = profilesBy.get(id)?.[0]
     const spend = computeReminderSpendable({
       ...inputOf(id),
       transactions: txBy.get(id) ?? [],
+      carryIns: carryBy.get(id) ?? [],
       targetDate: profile?.target_date ?? null,
     })
     messages.set(id, buildReminderMessage(spend, profile?.hide_reminder_amount === true))

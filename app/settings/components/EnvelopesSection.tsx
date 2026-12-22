@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { formatAmount } from "@/lib/daily-budget"
+import { fetchAllRows } from "@/lib/fetch-all"
 import { todayInBangkok, earlyPaydayFromProfile } from "@/lib/income-schedule"
 import {
   ENVELOPE_NAME_MAX,
@@ -29,16 +30,18 @@ function sanitize(raw: string): string {
   return `${cleaned.slice(0, firstDot)}.${cleaned.slice(firstDot + 1).replace(/\./g, "").slice(0, 2)}`
 }
 
-type FormState = { id: string | null; name: string; amount: string }
+type FormState = { id: string | null; name: string; amount: string; carryOver: boolean }
+type SectionRow = EnvelopeRow & { carry_over: boolean }
 
 export default function EnvelopesSection() {
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState(false)
-  const [rows, setRows] = useState<EnvelopeRow[]>([])
+  const [rows, setRows] = useState<SectionRow[]>([])
   const [view, setView] = useState<EnvelopeView | null>(null)
+  const [carryById, setCarryById] = useState<Map<string, number>>(new Map())
   const [form, setForm] = useState<FormState | null>(null)
   const [saving, setSaving] = useState(false)
-  const [archiveTarget, setArchiveTarget] = useState<EnvelopeRow | null>(null)
+  const [archiveTarget, setArchiveTarget] = useState<SectionRow | null>(null)
   const [archiving, setArchiving] = useState(false)
 
   const load = useCallback(async (): Promise<void> => {
@@ -49,8 +52,8 @@ export default function EnvelopesSection() {
         return
       }
       const [envRes, txRes, openRes, srcRes, cycRes, profRes] = await Promise.all([
-        supabase.from("envelopes").select("id, name, amount, sort_order").eq("user_id", user.id).is("archived_at", null).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
-        supabase.from("transactions").select("date, type, amount, kind, envelope_id").eq("user_id", user.id),
+        supabase.from("envelopes").select("id, name, amount, sort_order, carry_over").eq("user_id", user.id).is("archived_at", null).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
+        fetchAllRows(() => supabase.from("transactions").select("date, type, amount, kind, envelope_id").eq("user_id", user.id).order("id", { ascending: true })),
         supabase.from("opening_balances").select("amount, opening_date, created_at").eq("user_id", user.id),
         supabase.from("income_sources").select("schedule_type, monthly_days").eq("user_id", user.id),
         supabase.from("pay_cycles").select("start_day").eq("user_id", user.id),
@@ -60,11 +63,12 @@ export default function EnvelopesSection() {
         setLoadError(true)
         return
       }
-      const envRows: EnvelopeRow[] = (envRes.data || []).map((r) => ({
+      const envRows: SectionRow[] = (envRes.data || []).map((r) => ({
         id: r.id as string,
         name: r.name as string,
         amount: Number(r.amount),
         sort_order: r.sort_order === null || r.sort_order === undefined ? null : Number(r.sort_order),
+        carry_over: r.carry_over === true,
       }))
       setRows(envRows)
       setLoadError(false)
@@ -73,22 +77,44 @@ export default function EnvelopesSection() {
         setView(null)
         return
       }
-      setView(
-        computeEnvelopeView({
-          today: todayInBangkok(),
-          openingRows: (openRes.data || []).map((o) => ({
-            amount: Number(o.amount),
-            opening_date: o.opening_date as string,
-            created_at: o.created_at as string,
-          })),
-          transactions: (txRes.data || []) as { date: string; type: string; amount: number | string; kind?: string | null; envelope_id?: string | null }[],
-          incomeSources: (srcRes.data || []) as { schedule_type: string; monthly_days: number[] | null }[],
-          payCycles: (cycRes.data || []) as { start_day: number }[],
-          targetDate: (profRes.data?.target_date as string | null | undefined) ?? null,
-          envelopes: envRows,
-          earlyPayday: earlyPaydayFromProfile(profRes.data),
-        })
-      )
+      const viewInput = {
+        today: todayInBangkok(),
+        openingRows: (openRes.data || []).map((o) => ({
+          amount: Number(o.amount),
+          opening_date: o.opening_date as string,
+          created_at: o.created_at as string,
+        })),
+        transactions: (txRes.data || []) as { date: string; type: string; amount: number | string; kind?: string | null; envelope_id?: string | null }[],
+        incomeSources: (srcRes.data || []) as { schedule_type: string; monthly_days: number[] | null }[],
+        payCycles: (cycRes.data || []) as { start_day: number }[],
+        targetDate: (profRes.data?.target_date as string | null | undefined) ?? null,
+        envelopes: envRows,
+        earlyPayday: earlyPaydayFromProfile(profRes.data),
+      }
+      let nextView = computeEnvelopeView(viewInput)
+      // เงินยกมาของรอบนี้ (หน้าแรกเป็นคนบันทึก) อ่านไม่ได้ = ถือว่า 0
+      const carryMap = new Map<string, number>()
+      if (nextView && envRows.some((e) => e.carry_over)) {
+        const { data: balData, error: balError } = await supabase
+          .from("envelope_period_balances")
+          .select("envelope_id, carry_in")
+          .eq("user_id", user.id)
+          .eq("period_start", nextView.period.start)
+        if (!balError) {
+          for (const b of balData || []) {
+            const id = b.envelope_id as string
+            if (envRows.some((e) => e.id === id && e.carry_over)) carryMap.set(id, Number(b.carry_in) || 0)
+          }
+        }
+        if (carryMap.size > 0) {
+          nextView = computeEnvelopeView({
+            ...viewInput,
+            envelopes: envRows.map((e) => ({ ...e, amount: e.amount + (carryMap.get(e.id) ?? 0) })),
+          })
+        }
+      }
+      setCarryById(carryMap)
+      setView(nextView)
     } catch {
       setLoadError(true)
     } finally {
@@ -107,7 +133,10 @@ export default function EnvelopesSection() {
 
   const overBy =
     form && amountNum !== null && view
-      ? envelopeOverage(reservedAfterEdit(view.statuses, form.id, amountNum), view.moneyNow)
+      ? envelopeOverage(
+          reservedAfterEdit(view.statuses, form.id, amountNum + (form.carryOver && form.id ? (carryById.get(form.id) ?? 0) : 0)),
+          view.moneyNow
+        )
       : 0
 
   const handleSave = async () => {
@@ -120,8 +149,8 @@ export default function EnvelopesSection() {
       return
     }
     const { error } = form.id
-      ? await supabase.from("envelopes").update({ name: nameClean, amount: amountNum }).eq("id", form.id).eq("user_id", user.id)
-      : await supabase.from("envelopes").insert({ user_id: user.id, name: nameClean, amount: amountNum, sort_order: nextSortOrder(rows) })
+      ? await supabase.from("envelopes").update({ name: nameClean, amount: amountNum, carry_over: form.carryOver }).eq("id", form.id).eq("user_id", user.id)
+      : await supabase.from("envelopes").insert({ user_id: user.id, name: nameClean, amount: amountNum, carry_over: form.carryOver, sort_order: nextSortOrder(rows) })
     setSaving(false)
     if (error) {
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
@@ -203,7 +232,7 @@ export default function EnvelopesSection() {
                     <button
                       type="button"
                       aria-label={`แก้ไขซอง ${r.name}`}
-                      onClick={() => setForm({ id: r.id, name: r.name, amount: String(r.amount) })}
+                      onClick={() => setForm({ id: r.id, name: r.name, amount: String(r.amount), carryOver: r.carry_over })}
                       className="p-2 text-gray-400 hover:text-gray-600 rounded-lg"
                     >
                       <Pencil size={16} />
@@ -256,6 +285,22 @@ export default function EnvelopesSection() {
                   <p className="text-xs text-gray-400 mt-1">แก้ยอดกลางรอบ: เงินที่เหลือ = ยอดใหม่ − ที่ใช้ไปแล้วในรอบนี้</p>
                 )}
               </div>
+              <div className="flex items-center gap-3">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-gray-600">ยกเงินเหลือไปรอบหน้า</p>
+                  <p className="text-xs text-gray-400">ปิดไว้ = เงินเหลือกลับเข้าเงินใช้ได้เมื่อขึ้นรอบใหม่</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.carryOver}
+                  aria-label="ยกเงินเหลือไปรอบหน้า"
+                  onClick={() => setForm({ ...form, carryOver: !form.carryOver })}
+                  className={`relative w-11 h-6 rounded-full shrink-0 transition-colors ${form.carryOver ? "bg-[#1D9E75]" : "bg-gray-300"}`}
+                >
+                  <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${form.carryOver ? "translate-x-5" : ""}`} />
+                </button>
+              </div>
               <div className="flex gap-3">
                 <button
                   type="button"
@@ -278,7 +323,7 @@ export default function EnvelopesSection() {
           ) : (
             <button
               type="button"
-              onClick={() => setForm({ id: null, name: "", amount: "" })}
+              onClick={() => setForm({ id: null, name: "", amount: "", carryOver: false })}
               className="w-full bg-[#1D9E75] text-white rounded-lg px-4 btn-height-token flex items-center justify-center gap-1.5 text-sm hover:bg-[#178a64] transition-colors"
             >
               <Plus size={16} /> สร้างซองใหม่

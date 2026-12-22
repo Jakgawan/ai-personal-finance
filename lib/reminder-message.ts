@@ -14,6 +14,9 @@ import { calcSpendable, getCurrentPeriod, type EnvelopeInput, type Spendable, ty
 
 export type ReminderOpeningRow = { amount: number | string; opening_date: string; created_at: string }
 
+export type ReminderEnvelope = EnvelopeInput & { carry_over?: boolean | null }
+export type ReminderCarryIn = { envelope_id: string; period_start: string; carry_in: number | string }
+
 export type ReminderInput = {
   today: string
   openingRows: ReminderOpeningRow[]
@@ -21,7 +24,8 @@ export type ReminderInput = {
   incomeSources: IncomeSourceSchedule[]
   payCycles: PayCycleLike[]
   targetDate: string | null
-  envelopes: EnvelopeInput[] // เฉพาะซองที่ยังใช้งานอยู่
+  envelopes: ReminderEnvelope[] // เฉพาะซองที่ยังใช้งานอยู่
+  carryIns?: ReminderCarryIn[] // แถว envelope_period_balances (กรองเฉพาะรอบนี้ในฟังก์ชัน)
   earlyPayday?: EarlyPayday | null // เงินเข้าก่อนกำหนดที่ผู้ใช้ยืนยันแล้ว
 }
 
@@ -53,13 +57,20 @@ export function computeReminderSpendable(input: ReminderInput): Spendable | null
   const next = getNextIncomeDate(today, { incomeSources, payCycles, targetDate, earlyPayday })
   const prev = getPreviousIncomeDate(today, { incomeSources, payCycles, earlyPayday })
   const period = getCurrentPeriod(today, prev?.date ?? null, next.date, opening.opening_date)
+  // เงินยกมาของรอบนี้ ใช้เฉพาะซองที่เปิดยกยอด (ไม่มีแถว = 0)
+  const withCarry: EnvelopeInput[] = envelopes.map((e) => {
+    const row = e.carry_over
+      ? input.carryIns?.find((c) => c.envelope_id === e.id && c.period_start === period.start)
+      : undefined
+    return row ? { ...e, carryIn: Number(row.carry_in) || 0 } : e
+  })
   return calcSpendable({
     today,
     opening: { amount: Number(opening.amount), opening_date: opening.opening_date },
     transactions: input.transactions,
     nextIncomeDate: next.date,
     // ไม่มีซอง = เรียกเหมือนไม่มีฟีเจอร์ซอง
-    ...(envelopes.length > 0 ? { envelopes, periodStart: period.start } : {}),
+    ...(withCarry.length > 0 ? { envelopes: withCarry, periodStart: period.start } : {}),
   })
 }
 
