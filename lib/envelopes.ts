@@ -10,6 +10,25 @@ export type EnvelopeRow = { id: string; name: string; amount: number; sort_order
 
 export const ENVELOPE_NAME_MAX = 40
 
+export type EnvelopeLoadState = "loading" | "ok" | "error"
+
+// ซองที่จะบันทึกจริงจากฟอร์มจด
+// blocked = เลือกซองจากหน้าแรกไว้ (presetId) แต่รายชื่อซองยังโหลดไม่เสร็จ/โหลดพลาด -> ห้ามบันทึก ไม่งั้นซองหายเงียบๆ
+export function resolveEffectiveEnvelopeId(input: {
+  selectedId: string
+  presetId: string | null | undefined
+  type: string
+  kind: string
+  loadState: EnvelopeLoadState
+  envelopes: { id: string }[]
+}): { envelopeId: string; blocked: boolean } {
+  const { selectedId, presetId, type, kind, loadState, envelopes } = input
+  // ซองใช้ได้เฉพาะรายจ่ายปกติ
+  if (type !== "expense" || kind !== "regular" || selectedId === "") return { envelopeId: "", blocked: false }
+  if (loadState !== "ok") return { envelopeId: "", blocked: selectedId === presetId }
+  return { envelopeId: envelopes.some((e) => e.id === selectedId) ? selectedId : "", blocked: false }
+}
+
 // แนะนำจำนวนซอง (ไม่บล็อก)
 export const ENVELOPE_RECOMMENDED = "แนะนำ 3–5 ซอง"
 
