@@ -13,6 +13,9 @@ import { topItems, type TopItem } from "@/lib/quick-amounts"
 import { isValidDateString } from "@/lib/date-valid"
 import { prepareSlipImage } from "@/lib/slip-image"
 import { hasSlipConsent, setSlipConsent } from "@/lib/slip-consent"
+import { formatAmount } from "@/lib/daily-budget"
+import { mergeBatchRows, sumBatchExpense, type BatchRow } from "@/lib/batch-entry"
+import { kindLabel } from "@/lib/kind-label"
 import SlipConsentNotice from "./SlipConsentNotice"
 import { isSavingKind } from "@/lib/savings"
 
@@ -33,6 +36,8 @@ type Props = {
   // จากการแตะซองบนหน้าแรก: เลือกซอง + ตั้งชื่อรายการเป็นชื่อซอง
   initialEnvelopeId?: string | null
   initialEnvelopeName?: string | null
+  // โหมดจดต่อเนื่อง (เปิดจากการแจ้งเตือน): บันทึกแล้วไม่ปิด + แสดงรายการวันนี้
+  batch?: boolean
 }
 
 // รับเฉพาะตัวเลขกับจุดทศนิยม 1 จุด, ทศนิยมไม่เกิน 2 ตำแหน่ง
@@ -45,7 +50,7 @@ function sanitizeAmount(raw: string): string {
   return `${intPart}.${decPart}`
 }
 
-export default function QuickAddModal({ open, onClose, mode, categories, cycles, initialAmount, initialType, initialDate, initialKind, initialEnvelopeId, initialEnvelopeName }: Props) {
+export default function QuickAddModal({ open, onClose, mode, categories, cycles, initialAmount, initialType, initialDate, initialKind, initialEnvelopeId, initialEnvelopeName, batch = false }: Props) {
   const [name, setName] = useState("")
   const [amount, setAmount] = useState("")
   const [date, setDate] = useState(todayLocal())
@@ -83,7 +88,15 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   // ซองเงินที่ใช้งานอยู่ (โหลดตอนเปิดฟอร์ม; error = ซ่อนแถวซอง) และซองที่เลือก ("" = ไม่ใช้ซอง)
   const [envelopes, setEnvelopes] = useState<{ id: string; name: string }[]>([])
   const [envelopeId, setEnvelopeId] = useState("")
-  const withdrawWarning = useWithdrawWarning({ open, type, kind, amount: Number(amount) })
+  // โหมดจดต่อเนื่อง
+  const [todayTx, setTodayTx] = useState<BatchRow[]>([])
+  const [todayStatus, setTodayStatus] = useState<"loading" | "ok" | "error">("loading")
+  const [todayTruncated, setTodayTruncated] = useState(false) // โหลดชนเพดาน = ยอดรวมไม่ครบ
+  const deletedIdsRef = useRef<Set<string>>(new Set()) // รายการที่กดยกเลิกแล้ว กันผลโหลดที่ตอบช้าใส่กลับ
+  const [savedCount, setSavedCount] = useState(0) // ให้คำเตือนถอนเกินโหลดยอดใหม่หลังบันทึก
+  const batchSessionRef = useRef(0) // เพิ่มทุกครั้งที่ปิดฟอร์ม กันผลบันทึกที่ตอบช้าไปแก้ฟอร์มรอบใหม่
+  const amountRef = useRef<HTMLInputElement>(null)
+  const withdrawWarning = useWithdrawWarning({ open, type, kind, amount: Number(amount), refreshKey: savedCount })
 
   type RecentTx = { name: string | null; amount: number | string; type: string; date: string; category: string | null; kind?: string | null }
   const [recentTx, setRecentTx] = useState<RecentTx[]>([])
@@ -163,6 +176,39 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     return () => { cancelled = true }
   }, [open])
 
+  // โหมดจดต่อเนื่อง: โหลดรายการของวันนี้ตอนเปิด (error = แสดงข้อความเล็กๆ ยังบันทึกได้)
+  useEffect(() => {
+    if (!open || !batch) return
+    let cancelled = false
+    const loadToday = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (cancelled) return
+      if (!user) {
+        setTodayStatus("error")
+        return
+      }
+      const { data, error } = await supabase
+        .from("transactions")
+        .select("id, name, amount, type, kind, created_at")
+        .eq("user_id", user.id)
+        .eq("date", todayLocal())
+        .order("created_at", { ascending: false })
+        .limit(50)
+      if (cancelled) return
+      if (error) {
+        setTodayStatus("error")
+        return
+      }
+      const loaded = (data || []) as BatchRow[]
+      setTodayTruncated(loaded.length >= 50)
+      // แถวที่เพิ่งบันทึกระหว่างรอโหลดอยู่บนสุด ไม่ซ้ำกับที่โหลดมา
+      setTodayTx(prev => mergeBatchRows(prev, loaded.filter(l => !deletedIdsRef.current.has(l.id))))
+      setTodayStatus("ok")
+    }
+    loadToday()
+    return () => { cancelled = true }
+  }, [open, batch])
+
   // ซองใช้ได้เฉพาะรายจ่ายปกติ (DB check ห้ามซองคู่กับประเภทอื่น) -> เปลี่ยนไปประเภทอื่นแล้วล้างซอง
   useEffect(() => {
     if (envelopeId && (type !== "expense" || kind !== "regular")) setEnvelopeId("")
@@ -220,6 +266,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     setExtraCategories([]); setCreatingCategory(false)
     createReqRef.current += 1
     cancelSlip(); setSlipError(""); setAmountHint(""); setDateHint("")
+    setTodayTx([]); setTodayStatus("loading"); setSavedCount(0)
+    setTodayTruncated(false); deletedIdsRef.current.clear()
+    batchSessionRef.current += 1
   }, [open, cancelSlip])
 
   if (!open) return null
@@ -245,6 +294,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   const showEnvelopeRow = type === "expense" && kind === "regular" && envelopes.length > 0
 
   const frequentItems: TopItem[] = topItems(recentTx, type, todayLocal())
+
+  // รวมรายจ่ายของวันนี้ (รวมที่จ่ายจากซอง จึงอาจไม่ตรงกับ "วันนี้ใช้ไป" บนหน้าแรก)
+  const todayExpenseTotal: number = sumBatchExpense(todayTx)
 
   const formatBaht = (x: number): string =>
     `฿${x.toLocaleString("th-TH", { minimumFractionDigits: Number.isInteger(x) ? 0 : 2, maximumFractionDigits: 2 })}`
@@ -274,6 +326,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     }
     if (loading || savingRef.current) return
     savingRef.current = true
+    const session = batchSessionRef.current
     try {
     setLoading(true)
     const { data: { user } } = await supabase.auth.getUser()
@@ -300,7 +353,12 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     window.dispatchEvent(new CustomEvent("transactionAdded"))
     if (type === "income") window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: todayLocal() } }))
     setLoading(false)
-    onClose()
+    if (!batch) {
+      onClose()
+    } else if (session === batchSessionRef.current) {
+      setTodayTx(prev => [{ id: newId, name: item.name, amount: item.amount, type, kind: "regular" }, ...prev])
+      setSavedCount(n => n + 1)
+    }
     showToast(`บันทึก ${itemLabel(item)} ${formatBaht(item.amount)} แล้ว`, "success", {
       label: "ยกเลิก",
       onClick: async () => {
@@ -309,6 +367,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
           showToast("ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
           return
         }
+        deletedIdsRef.current.add(newId)
+        setTodayTx(prev => prev.filter(r => r.id !== newId))
         window.dispatchEvent(new CustomEvent("transactionAdded"))
         showToast("ยกเลิกแล้ว")
       },
@@ -522,6 +582,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     if (!Number.isFinite(amountNum) || amountNum <= 0 || !date) return
     if (savingRef.current) return
     savingRef.current = true
+    const session = batchSessionRef.current
     try {
     setLoading(true)
     const { data: { user } } = await supabase.auth.getUser()
@@ -529,7 +590,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       setLoading(false)
       return
     }
-    const { error } = await supabase.from("transactions").insert({
+    const savedKind: FormKind = type === "income" && kind === "bill_payment" ? "regular" : kind
+    const insert = supabase.from("transactions").insert({
       user_id: user.id,
       name,
       amount: amountNum,
@@ -537,10 +599,12 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       type,
       category: category || null,
       cycle_id: cycleId || null,
-      kind: type === "income" && kind === "bill_payment" ? "regular" : kind,
+      kind: savedKind,
       // ไม่ใช้ซอง = ไม่ส่งคอลัมน์นี้ (insert เหมือนเดิม)
       ...(effectiveEnvelopeId ? { envelope_id: effectiveEnvelopeId } : {}),
     })
+    // โหมดจดต่อเนื่องต้องได้ id กลับมาเพื่อใส่ในรายการวันนี้
+    const { data, error } = batch ? await insert.select("id").single() : await insert
     if (error) {
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
       setLoading(false)
@@ -550,7 +614,21 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     // income + bill_payment ถูกบันทึกเป็น regular (ดู kind ด้านบน)
     if (type === "income" && !isSavingKind(kind)) window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date } }))
     setLoading(false)
-    onClose()
+    if (!batch) {
+      onClose()
+    } else if (session === batchSessionRef.current) {
+      const newId: string | undefined = (data as { id: string } | null)?.id
+      // รายการย้อนหลัง/ล่วงหน้าไม่ใส่ในรายการของวันนี้
+      if (newId && date === todayLocal()) {
+        setTodayTx(prev => [{ id: newId, name, amount: amountNum, type, kind: savedKind }, ...prev])
+      }
+      setSavedCount(n => n + 1)
+      // ล้างเฉพาะข้อมูลของรายการ — คงประเภท/วันที่/สถานะกางรายละเอียดไว้จดต่อ
+      setAmount(""); setName(""); setEnvelopeId("")
+      setCategory(""); setCategorySearch(""); setCategoryDropdownOpen(false); setShowAllCategories(false)
+      setAmountHint(""); setDateHint("")
+      amountRef.current?.focus()
+    }
     showToast("บันทึกสำเร็จ")
     } finally {
       savingRef.current = false
@@ -561,7 +639,10 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     <div className="fixed inset-0 bg-black/40 flex items-end md:items-center justify-center z-50 p-4">
       <div className="bg-white rounded-2xl w-full max-w-md shadow-xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between px-6 pt-5 pb-3">
-          <h2 className="text-lg font-semibold text-gray-800">บันทึกรายการ</h2>
+          <div>
+            <h2 className="text-lg font-semibold text-gray-800">{batch ? "จดรายการของวันนี้" : "บันทึกรายการ"}</h2>
+            {batch && <p className="text-xs text-gray-500">บันทึกแล้วจดต่อได้เลย</p>}
+          </div>
           <button onClick={onClose} aria-label="ปิด" className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
         </div>
 
@@ -670,6 +751,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
               <div className="relative">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[1.5rem] font-semibold text-gray-400 pointer-events-none">฿</span>
                 <input
+                  ref={amountRef}
                   placeholder="0"
                   type="text"
                   inputMode="decimal"
@@ -869,6 +951,40 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
               </select>
               <p className="text-xs text-gray-400 mt-1">ไม่บังคับ — เลือกไว้เพื่อดูสรุปแยกตามรอบเงินเดือน</p>
             </div>
+              </div>
+            )}
+
+            {batch && (
+              <div className="flex flex-col gap-2 border-t border-gray-100 pt-3">
+                <p className="text-xs font-medium text-gray-500">รายการวันนี้</p>
+                {todayStatus === "error" && <p className="text-xs text-[#D85A30]">โหลดรายการวันนี้ไม่สำเร็จ</p>}
+                {todayStatus === "loading" && <p className="text-xs text-gray-400">กำลังโหลด...</p>}
+                {todayStatus === "ok" && todayTx.length === 0 && <p className="text-xs text-gray-400">ยังไม่มีรายการ</p>}
+                {todayTx.length > 0 && (
+                  <ul className="flex flex-col divide-y divide-gray-100">
+                    {todayTx.map(t => (
+                      <li key={t.id} className="flex items-center justify-between gap-3 py-2">
+                        <span className="min-w-0 truncate text-sm text-gray-800">
+                          {t.name || kindLabel(t.kind, t.type) || (t.type === "income" ? "รายรับ" : "รายจ่าย")}
+                        </span>
+                        <span className={`shrink-0 text-sm font-semibold ${t.type === "income" ? "text-[#1D9E75]" : "text-[#D85A30]"}`}>
+                          {t.type === "income" ? "+" : "-"}฿{formatAmount(Number(t.amount))}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {/* โหลดไม่สำเร็จ หรือชนเพดาน 50 แถว = ไม่แสดงยอดรวม เพราะจะไม่ครบ */}
+                {todayStatus === "ok" && !todayTruncated && (
+                  <p className="text-sm font-semibold text-gray-800">รวมรายจ่ายวันนี้ ฿{formatAmount(todayExpenseTotal)}</p>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full border border-[#1D9E75] text-[#1D9E75] rounded-lg btn-height-token text-sm font-medium hover:bg-green-50 transition-colors"
+                >
+                  เสร็จ
+                </button>
               </div>
             )}
           </div>
