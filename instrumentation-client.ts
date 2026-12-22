@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs"
+import { scrubSentryBreadcrumb } from "./lib/sentry-scrub"
 
 // เปิด Sentry เฉพาะตอนมี DSN (ตั้งใน env NEXT_PUBLIC_SENTRY_DSN) — ถ้าไม่ตั้ง SDK จะไม่ส่ง event ใดๆ
 Sentry.init({
@@ -16,6 +17,8 @@ Sentry.init({
     urlQueryParams: false,
     stackFrameVariables: false,
   },
+  // ทิ้ง breadcrumb การกด/พิมพ์บนหน้าจอ และตัด query string ของ fetch/xhr (อาจมีตัวกรองข้อมูลผู้ใช้)
+  beforeBreadcrumb: (breadcrumb) => scrubSentryBreadcrumb(breadcrumb),
   // ผู้ใช้เลือกจับเฉพาะ error ไม่เอา performance tracing — ตัด integration เริ่มต้นที่เกี่ยวกับ tracing/session
   // ออกเอง เพราะ Turbopack ไม่รองรับ flag treeshake ที่ตัดโค้ดพวกนี้ให้ตอน build
   integrations: (defaults) =>
