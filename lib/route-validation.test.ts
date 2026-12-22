@@ -3,7 +3,20 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { NextRequest } from "next/server"
 
 const auth = vi.hoisted(() => ({ user: { id: "u1" } as { id: string } | null }))
-vi.mock("@/lib/supabase-server", () => ({ getAuthUser: async () => auth.user }))
+const db = vi.hoisted(() => ({
+  categories: [] as unknown[],
+  error: null as { message: string } | null,
+  tables: [] as string[],
+}))
+vi.mock("@/lib/supabase-server", () => ({
+  getAuthUser: async () => auth.user,
+  createUserClient: () => ({
+    from: (table: string) => {
+      db.tables.push(table)
+      return { select: async () => ({ data: db.error ? null : db.categories, error: db.error }) }
+    },
+  }),
+}))
 
 import { POST as chatPOST } from "../app/api/chat/route"
 import { POST as parsePOST } from "../app/api/parse-transaction/route"
@@ -21,6 +34,9 @@ function req(url: string, body: unknown) {
 
 beforeEach(() => {
   auth.user = { id: "u1" }
+  db.categories = [{ name: "อาหาร", type: "expense" }]
+  db.error = null
+  db.tables = []
   savedKey = process.env.GEMINI_API_KEY
   process.env.GEMINI_API_KEY = KEY
   fetchMock = vi.fn(async () => geminiOk("ตอบ"))
@@ -113,14 +129,30 @@ describe("B3 /api/parse-transaction", () => {
     expect((await parsePOST(req("/api/parse-transaction", { text: "x", categories: "อาหาร" }))).status).toBe(400)
     expect(fetchMock).not.toHaveBeenCalled()
   })
-  it("categories ที่ name เป็น null/ว่าง/ไม่มี ถูกกรองออก ไม่ถูกปฏิเสธ", async () => {
-    const r = await parsePOST(
-      req("/api/parse-transaction", { text: "x", mode: "full", categories: [{ name: null }, { name: "" }, {}, null, { name: 5 }, { name: "อาหาร" }] })
-    )
+  const sentPrompt = (): string => JSON.parse(fetchMock.mock.calls[0][1].body).system_instruction.parts[0].text
+
+  it("หมวดจาก DB ที่ name เป็น null/ว่าง/ไม่มี ถูกกรองออก ไม่ทำให้พัง", async () => {
+    db.categories = [{ name: null }, { name: "" }, {}, { name: 5 }, { name: "อาหาร" }]
+    const r = await parsePOST(req("/api/parse-transaction", { text: "x", mode: "full" }))
     expect(r.status).toBe(200)
-    const prompt: string = JSON.parse(fetchMock.mock.calls[0][1].body).system_instruction.parts[0].text
-    expect(prompt).toContain("[อาหาร]")
-    expect(prompt).not.toContain("null,")
+    expect(db.tables).toEqual(["categories"])
+    expect(sentPrompt()).toContain("[อาหาร]")
+  })
+  // โค้ดเก่าเชื่อ categories จาก client: ใส่ข้อความอะไรลง prompt ก็ได้ และคืนหมวดที่ผู้ใช้ไม่มี
+  it("หมวดที่ client ส่งมาแต่ไม่มีใน DB ไม่เข้า prompt และไม่ถูกคืน", async () => {
+    fetchMock.mockImplementation(async () => geminiOk(ok({ category: "หมวดปลอม" })))
+    const r = await parsePOST(req("/api/parse-transaction", { text: "x", mode: "full", categories: [{ name: "หมวดปลอม", type: "expense" }] }))
+    expect(r.status).toBe(200)
+    expect(sentPrompt()).not.toContain("หมวดปลอม")
+    expect(sentPrompt()).toContain("[อาหาร]")
+    expect((await r.json()).category).toBeNull()
+  })
+  it("โหลดหมวด error -> ยังแปลงได้ แต่ category null", async () => {
+    db.error = { message: "boom" }
+    const r = await parsePOST(req("/api/parse-transaction", { text: "x", mode: "full", categories: [{ name: "อาหาร" }] }))
+    expect(r.status).toBe(200)
+    expect(sentPrompt()).not.toContain("[อาหาร]")
+    expect((await r.json()).category).toBeNull()
   })
   it("name ที่ AI ตอบยาวเกิน ถูกตัดเหลือ <= 100", async () => {
     fetchMock.mockImplementation(async () => geminiOk(ok({ name: "ย".repeat(300) })))
