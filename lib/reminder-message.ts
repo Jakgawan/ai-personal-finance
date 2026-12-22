@@ -9,6 +9,7 @@ import {
   type IncomeSourceSchedule,
   type PayCycleLike,
 } from "./income-schedule"
+import { envelopePeriodStarts } from "./envelope-rollover"
 import { pickActiveOpening } from "./opening-balance"
 import { calcSpendable, getCurrentPeriod, type EnvelopeInput, type Spendable, type Tx } from "./spendable"
 
@@ -27,6 +28,7 @@ export type ReminderInput = {
   envelopes: ReminderEnvelope[] // เฉพาะซองที่ยังใช้งานอยู่
   carryIns?: ReminderCarryIn[] // แถว envelope_period_balances (กรองเฉพาะรอบนี้ในฟังก์ชัน)
   earlyPayday?: EarlyPayday | null // เงินเข้าก่อนกำหนดที่ผู้ใช้ยืนยันแล้ว
+  lastPeriodDecided?: string | null // financial_profile.last_period_decided
 }
 
 export type ReminderMessage = { title: string; body: string }
@@ -40,13 +42,18 @@ export function reminderTxSince(input: Omit<ReminderInput, "transactions" | "tar
   const opening = pickActiveOpening(input.openingRows)
   if (!opening) return null
   if (input.envelopes.length === 0) return opening.opening_date
-  const prev = getPreviousIncomeDate(input.today, {
+  // ยังไม่ได้อ่านรายการ จึงส่ง [] = ได้วันเริ่มรอบที่เก่าที่สุดที่เป็นไปได้
+  // วันเริ่มรอบไม่ขึ้นกับวันเงินเข้าครั้งถัดไป จึงใช้วันแรกของเดือนเป็นค่าสำรองได้เลย
+  const { start: periodStart } = envelopePeriodStarts({
+    today: input.today,
     incomeSources: input.incomeSources,
     payCycles: input.payCycles,
     earlyPayday: input.earlyPayday,
+    transactions: [],
+    lastPeriodDecided: input.lastPeriodDecided ?? null,
+    openingDate: opening.opening_date,
+    fallbackStart: getCurrentPeriod(input.today, null, input.today, opening.opening_date).start,
   })
-  // วันเริ่มรอบไม่ขึ้นกับวันเงินเข้าครั้งถัดไป จึงส่ง today แทนได้
-  const periodStart = getCurrentPeriod(input.today, prev?.date ?? null, input.today, opening.opening_date).start
   return periodStart < opening.opening_date ? periodStart : opening.opening_date
 }
 
@@ -57,10 +64,21 @@ export function computeReminderSpendable(input: ReminderInput): Spendable | null
   const next = getNextIncomeDate(today, { incomeSources, payCycles, targetDate, earlyPayday })
   const prev = getPreviousIncomeDate(today, { incomeSources, payCycles, earlyPayday })
   const period = getCurrentPeriod(today, prev?.date ?? null, next.date, opening.opening_date)
+  // ซองยังอยู่รอบก่อนจนกว่ารอบใหม่จะเริ่มจริง
+  const { start: envStart } = envelopePeriodStarts({
+    today,
+    incomeSources,
+    payCycles,
+    earlyPayday,
+    transactions: input.transactions,
+    lastPeriodDecided: input.lastPeriodDecided ?? null,
+    openingDate: opening.opening_date,
+    fallbackStart: period.start,
+  })
   // เงินยกมาของรอบนี้ ใช้เฉพาะซองที่เปิดยกยอด (ไม่มีแถว = 0)
   const withCarry: EnvelopeInput[] = envelopes.map((e) => {
     const row = e.carry_over
-      ? input.carryIns?.find((c) => c.envelope_id === e.id && c.period_start === period.start)
+      ? input.carryIns?.find((c) => c.envelope_id === e.id && c.period_start === envStart)
       : undefined
     return row ? { ...e, carryIn: Number(row.carry_in) || 0 } : e
   })
@@ -70,7 +88,7 @@ export function computeReminderSpendable(input: ReminderInput): Spendable | null
     transactions: input.transactions,
     nextIncomeDate: next.date,
     // ไม่มีซอง = เรียกเหมือนไม่มีฟีเจอร์ซอง
-    ...(withCarry.length > 0 ? { envelopes: withCarry, periodStart: period.start } : {}),
+    ...(withCarry.length > 0 ? { envelopes: withCarry, periodStart: envStart } : {}),
   })
 }
 

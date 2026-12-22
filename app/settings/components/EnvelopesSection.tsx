@@ -53,11 +53,11 @@ export default function EnvelopesSection() {
       }
       const [envRes, txRes, openRes, srcRes, cycRes, profRes] = await Promise.all([
         supabase.from("envelopes").select("id, name, amount, sort_order, carry_over").eq("user_id", user.id).is("archived_at", null).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
-        fetchAllRows(() => supabase.from("transactions").select("date, type, amount, kind, envelope_id").eq("user_id", user.id).order("id", { ascending: true })),
+        fetchAllRows(() => supabase.from("transactions").select("id, date, type, amount, kind, envelope_id").eq("user_id", user.id).order("id", { ascending: true })),
         supabase.from("opening_balances").select("amount, opening_date, created_at").eq("user_id", user.id),
         supabase.from("income_sources").select("schedule_type, monthly_days").eq("user_id", user.id),
         supabase.from("pay_cycles").select("start_day").eq("user_id", user.id),
-        supabase.from("financial_profile").select("target_date, early_payday, early_payday_for").eq("user_id", user.id).maybeSingle(),
+        supabase.from("financial_profile").select("target_date, early_payday, early_payday_for, last_period_decided").eq("user_id", user.id).maybeSingle(),
       ])
       if (envRes.error) {
         setLoadError(true)
@@ -90,6 +90,7 @@ export default function EnvelopesSection() {
         targetDate: (profRes.data?.target_date as string | null | undefined) ?? null,
         envelopes: envRows,
         earlyPayday: earlyPaydayFromProfile(profRes.data),
+        lastPeriodDecided: (profRes.data?.last_period_decided as string | null | undefined) ?? null,
       }
       let nextView = computeEnvelopeView(viewInput)
       // เงินยกมาของรอบนี้ (หน้าแรกเป็นคนบันทึก) อ่านไม่ได้ = ถือว่า 0
@@ -148,9 +149,20 @@ export default function EnvelopesSection() {
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
       return
     }
-    const { error } = form.id
-      ? await supabase.from("envelopes").update({ name: nameClean, amount: amountNum, carry_over: form.carryOver }).eq("id", form.id).eq("user_id", user.id)
-      : await supabase.from("envelopes").insert({ user_id: user.id, name: nameClean, amount: amountNum, carry_over: form.carryOver, sort_order: nextSortOrder(rows) })
+    // จดวันที่เปิดยกยอดเฉพาะตอนสวิตช์เปลี่ยน (เปิด = วันนี้, ปิด = null)
+    const wasCarry = rows.find((r) => r.id === form.id)?.carry_over ?? false
+    const since: { carry_over_since?: string | null } =
+      form.carryOver === wasCarry ? {} : { carry_over_since: form.carryOver ? todayInBangkok() : null }
+    const fields = { name: nameClean, amount: amountNum, carry_over: form.carryOver }
+    const write = (extra: { carry_over_since?: string | null }) =>
+      form.id
+        ? supabase.from("envelopes").update({ ...fields, ...extra }).eq("id", form.id).eq("user_id", user.id)
+        : supabase.from("envelopes").insert({ user_id: user.id, ...fields, ...extra, sort_order: nextSortOrder(rows) })
+    let { error } = await write(since)
+    // ยังไม่ได้รัน SQL เพิ่มคอลัมน์ carry_over_since -> บันทึกแบบไม่มีคอลัมน์นี้
+    if (error && "carry_over_since" in since && (error.code === "42703" || error.code === "PGRST204")) {
+      ({ error } = await write({}))
+    }
     setSaving(false)
     if (error) {
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")

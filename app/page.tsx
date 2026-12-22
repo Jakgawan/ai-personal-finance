@@ -21,7 +21,7 @@ import { isSavingKind, computeSavingsTotals } from "@/lib/savings"
 import { calcFinancialScore } from "@/lib/financial-score"
 import { latestWithBalance } from "@/lib/latest-balance"
 import type { EnvelopeRow } from "@/lib/envelopes"
-import { computeCarryIns, splitResetLeftover } from "@/lib/envelope-rollover"
+import { computeCarryIns, envelopePeriodStarts, reconcileCarryIns, splitResetLeftover } from "@/lib/envelope-rollover"
 import { noSpendCardState } from "@/lib/no-spend"
 import { fetchAllRows } from "@/lib/fetch-all"
 import dynamic from "next/dynamic"
@@ -92,7 +92,7 @@ type ProfileState = {
 
 type IncomeSourceRow = IncomeSourceSchedule & { amount: number | string | null }
 
-type DashboardEnvelope = EnvelopeRow & { carry_over: boolean; created_at: string }
+type DashboardEnvelope = EnvelopeRow & { carry_over: boolean; carry_over_since: string | null; created_at: string }
 
 const COLORS = ["#1D9E75", "#D85A30", "#378ADD", "#F59E0B", "#8B5CF6", "#EC4899", "#6B7280"]
 
@@ -124,10 +124,10 @@ export default function Dashboard() {
   const [envelopeRows, setEnvelopeRows] = useState<DashboardEnvelope[]>([])
   const [envelopesLoaded, setEnvelopesLoaded] = useState(false)
   // เงินยกมาของซองในรอบ periodStart (null = ยังไม่ได้โหลด)
-  const [carry, setCarry] = useState<{ periodStart: string; key: string; map: Map<string, number>; ok: boolean } | null>(null)
-  const carryInFlight = useRef<Set<string>>(new Set())
-  const carryLatestKey = useRef<string>("")
-  const carryDoneKey = useRef<string>("") // key ที่โหลดสำเร็จล่าสุด (ไม่ต้องอ่านซ้ำ)
+  // source = ชุดรายการที่ใช้คำนวณ (โหลดรายการใหม่ = ต้องคำนวณใหม่ก่อนตัดสินยกยอด)
+  const [carry, setCarry] = useState<{ periodStart: string; key: string; map: Map<string, number>; ok: boolean; source: Transaction[] } | null>(null)
+  const carryQueue = useRef<Promise<void>>(Promise.resolve()) // ต่อคิวกันอ่าน/เขียนซ้อน
+  const carrySeq = useRef<number>(0) // รอบล่าสุดที่ขอคำนวณ
   const carryWriteWarned = useRef<boolean>(false)
   // แถว "วันนี้ไม่ได้ใช้เงิน" ของวันที่ day (null = ยังไม่โหลด/โหลดไม่สำเร็จ -> ซ่อนฟีเจอร์)
   const [noSpend, setNoSpend] = useState<{ day: string; recorded: boolean } | null>(null)
@@ -285,7 +285,7 @@ export default function Dashboard() {
         supabase.from("categories").select("name, icon, color").eq("user_id", user.id),
         supabase.from("income_sources").select("schedule_type, monthly_days, amount").eq("user_id", user.id),
         supabase.from("financial_profile").select("target_date, carryover_pref, last_period_decided, income_prompt_dismissed, early_payday, early_payday_for").eq("user_id", user.id).maybeSingle(),
-        supabase.from("envelopes").select("id, name, amount, sort_order, carry_over, created_at").eq("user_id", user.id).is("archived_at", null).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
+        supabase.from("envelopes").select("*").eq("user_id", user.id).is("archived_at", null).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
         supabase.from("no_spend_days").select("id").eq("user_id", user.id).eq("day", day).limit(1),
       ])
       if (txRes.error || cycleRes.error || assetRes.error || liabRes.error || catRes.error || srcRes.error || profRes.error || envRes.error) {
@@ -314,6 +314,8 @@ export default function Dashboard() {
         amount: Number(r.amount),
         sort_order: r.sort_order === null || r.sort_order === undefined ? null : Number(r.sort_order),
         carry_over: r.carry_over === true,
+        // select("*") : ยังไม่ได้รัน SQL เพิ่มคอลัมน์ก็ไม่ error (ถือเป็น null)
+        carry_over_since: (r.carry_over_since as string | null | undefined) ?? null,
         created_at: r.created_at as string,
       })))
       setEnvelopesLoaded(true)
@@ -359,18 +361,26 @@ export default function Dashboard() {
   const prevStart = getPreviousIncomeDate(prevEnd, { incomeSources, payCycles: cycles, earlyPayday })?.date ?? `${prevEnd.slice(0, 7)}-01`
 
   // ---- ซองเงินรอบใหม่: โหลดเงินยกมา ถ้ารอบนี้ยังไม่มีแถวให้คำนวณแล้วบันทึก ----
-  const periodStart = period.start
+  // ซองยังอยู่รอบก่อนจนกว่ารอบใหม่จะเริ่มจริง (ยังไม่จดเงินเดือน = ยังไม่เติมซอง)
+  const { start: periodStart, prevStart: envPrevStart } = envelopePeriodStarts({
+    today,
+    incomeSources,
+    payCycles: cycles,
+    earlyPayday,
+    transactions,
+    lastPeriodDecided: profile?.last_period_decided ?? null,
+    openingDate: activeOpening?.opening_date ?? null,
+    fallbackStart: period.start,
+  })
   const carryKey = `${periodStart}|${envelopeRows.filter((e) => e.carry_over).map((e) => e.id).sort().join(",")}`
   useEffect(() => {
     if (loading || dataError || !envelopesLoaded) return
     const carryEnvelopes = envelopeRows.filter((e) => e.carry_over)
     if (carryEnvelopes.length === 0) return
     const key = carryKey
-    carryLatestKey.current = key
-    if (carryDoneKey.current === key) return // รอบและชุดซองเดิม ไม่ต้องอ่านซ้ำ
-    if (carryInFlight.current.has(key)) return // กันรันซ้อน
-    carryInFlight.current.add(key)
+    const seq = ++carrySeq.current
     const run = async (): Promise<void> => {
+      if (seq !== carrySeq.current) return // มีข้อมูลใหม่กว่ารอคิวอยู่
       const map = new Map<string, number>()
       let ok = false // true = รู้ยอดยกมาของรอบนี้ครบแล้ว
       try {
@@ -380,27 +390,26 @@ export default function Dashboard() {
           .from("envelope_period_balances")
           .select("envelope_id, period_start, carry_in")
           .eq("user_id", user.id)
-          .in("period_start", [prevStart, periodStart])
+          .in("period_start", [envPrevStart, periodStart])
         if (error) return // อ่านไม่ได้ = ถือว่าไม่มียอดยกมา และไม่เขียน
         const prevCarryIns = new Map<string, number>()
         for (const r of data || []) {
           const target = r.period_start === periodStart ? map : prevCarryIns
           target.set(r.envelope_id as string, Number(r.carry_in) || 0)
         }
-        const rows = computeCarryIns({
-          envelopes: carryEnvelopes.filter((e) => !map.has(e.id)),
-          prevStart,
-          periodStart,
-          prevCarryIns,
-          transactions,
-        })
+        // คำนวณใหม่ทุกครั้ง (จดรายจ่ายย้อนหลังได้) แต่เขียนเฉพาะแถวที่ยอดเปลี่ยน
+        const rows = reconcileCarryIns(
+          map,
+          computeCarryIns({ envelopes: carryEnvelopes, prevStart: envPrevStart, periodStart, prevCarryIns, transactions })
+        )
         if (rows.length === 0) {
           ok = true
           return
         }
+        if (seq !== carrySeq.current) return
         const { error: writeError } = await supabase
           .from("envelope_period_balances")
-          .upsert(rows.map((r) => ({ user_id: user.id, ...r })), { onConflict: "envelope_id,period_start", ignoreDuplicates: true })
+          .upsert(rows.map((r) => ({ user_id: user.id, ...r })), { onConflict: "envelope_id,period_start" })
         if (writeError) {
           if (!carryWriteWarned.current) {
             carryWriteWarned.current = true
@@ -413,22 +422,18 @@ export default function Dashboard() {
       } catch {
         // อ่าน/เขียนไม่สำเร็จ -> ใช้เท่าที่โหลดได้
       } finally {
-        carryInFlight.current.delete(key)
-        if (carryLatestKey.current === key) {
-          carryDoneKey.current = ok ? key : ""
-          setCarry({ periodStart, key, map, ok })
-        }
+        if (seq === carrySeq.current) setCarry({ periodStart, key, map, ok, source: transactions })
       }
     }
-    run()
-  }, [loading, dataError, envelopesLoaded, envelopeRows, transactions, periodStart, prevStart, carryKey])
+    carryQueue.current = carryQueue.current.then(run)
+  }, [loading, dataError, envelopesLoaded, envelopeRows, transactions, periodStart, envPrevStart, carryKey])
 
   // ยังไม่รู้ยอดยกมาของรอบนี้ -> รอก่อน ไม่แสดงตัวเลขที่จะเปลี่ยนทีหลัง
   const carryPending: boolean = envelopeRows.some((e) => e.carry_over) && carry?.periodStart !== periodStart
   const envelopeCarryIn = (e: DashboardEnvelope): number =>
     e.carry_over && carry?.periodStart === periodStart ? (carry.map.get(e.id) ?? 0) : 0
   // รู้ยอดยกมาแน่นอนแล้ว (อ่าน/บันทึกสำเร็จ) — ก่อนหน้านั้นห้ามตัดสินยกยอด
-  const carryFinal: boolean = !envelopeRows.some((e) => e.carry_over) || (carry?.key === carryKey && carry.ok)
+  const carryFinal: boolean = !envelopeRows.some((e) => e.carry_over) || (carry?.key === carryKey && carry.ok && carry.source === transactions)
   const carryTotal: number = envelopeRows.reduce((sum, e) => sum + envelopeCarryIn(e), 0)
   // ยอดซองรอบใหม่รวมเงินยกมา (null = ไม่มีซอง)
   const envelopeRefill: number | null = envelopeRows.length > 0
@@ -443,7 +448,7 @@ export default function Dashboard() {
         nextIncomeDate: next.date,
         // ไม่มีซอง = เรียกเหมือนเดิมทุกอย่าง
         ...(envelopeRows.length > 0
-          ? { envelopes: envelopeRows.map((e) => ({ id: e.id, name: e.name, amount: e.amount, carryIn: envelopeCarryIn(e) })), periodStart: period.start }
+          ? { envelopes: envelopeRows.map((e) => ({ id: e.id, name: e.name, amount: e.amount, carryIn: envelopeCarryIn(e) })), periodStart }
           : {}),
       })
     : null

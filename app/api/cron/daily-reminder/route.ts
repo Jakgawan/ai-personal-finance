@@ -31,6 +31,7 @@ type ProfileRow = {
   hide_reminder_amount: boolean | null
   early_payday: string | null
   early_payday_for: string | null
+  last_period_decided: string | null
 }
 type PageResult<T> = PromiseLike<{ data: T[] | null; error: unknown }>
 
@@ -89,7 +90,7 @@ async function loadMessages(
         .in("user_id", ids).order("id", { ascending: true }).range(from, to)
     ),
     fetchAll<Owned<ProfileRow>>((from, to) =>
-      admin.from("financial_profile").select("user_id, target_date, hide_reminder_amount, early_payday, early_payday_for")
+      admin.from("financial_profile").select("user_id, target_date, hide_reminder_amount, early_payday, early_payday_for, last_period_decided")
         .in("user_id", ids).order("user_id", { ascending: true }).range(from, to)
     ),
     fetchAll<Owned<ReminderEnvelope>>((from, to) =>
@@ -106,6 +107,7 @@ async function loadMessages(
   const inputOf = (id: string) => ({
     today,
     earlyPayday: earlyPaydayFromProfile(profilesBy.get(id)?.[0]),
+    lastPeriodDecided: profilesBy.get(id)?.[0]?.last_period_decided ?? null,
     openingRows: openingsBy.get(id) ?? [],
     incomeSources: sourcesBy.get(id) ?? [],
     payCycles: cyclesBy.get(id) ?? [],

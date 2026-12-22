@@ -3,6 +3,7 @@
 
 import { getNextIncomeDate, getPreviousIncomeDate, type EarlyPayday, type IncomeSourceSchedule, type PayCycleLike } from "./income-schedule"
 import { calcSpendable, getCurrentPeriod, type EnvelopeStatus, type Tx } from "./spendable"
+import { envelopePeriodStarts } from "./envelope-rollover"
 import { pickActiveOpening } from "./opening-balance"
 
 // ซองที่ใช้งานอยู่ (archived_at เป็น null) ตามที่เก็บใน DB
@@ -114,6 +115,7 @@ export function computeEnvelopeView(input: {
   targetDate: string | null
   envelopes: EnvelopeRow[]
   earlyPayday?: EarlyPayday | null
+  lastPeriodDecided?: string | null
 }): EnvelopeView | null {
   const opening = pickActiveOpening(input.openingRows)
   if (!opening) return null
@@ -125,16 +127,27 @@ export function computeEnvelopeView(input: {
   })
   const prev = getPreviousIncomeDate(input.today, { incomeSources: input.incomeSources, payCycles: input.payCycles, earlyPayday: input.earlyPayday })
   const period = getCurrentPeriod(input.today, prev?.date ?? null, next.date, opening.opening_date)
+  // ซองยังอยู่รอบก่อนจนกว่ารอบใหม่จะเริ่มจริง
+  const { start: envStart } = envelopePeriodStarts({
+    today: input.today,
+    incomeSources: input.incomeSources,
+    payCycles: input.payCycles,
+    earlyPayday: input.earlyPayday,
+    transactions: input.transactions,
+    lastPeriodDecided: input.lastPeriodDecided ?? null,
+    openingDate: opening.opening_date,
+    fallbackStart: period.start,
+  })
   const spend = calcSpendable({
     today: input.today,
     opening: { amount: opening.amount, opening_date: opening.opening_date },
     transactions: input.transactions,
     nextIncomeDate: next.date,
     envelopes: input.envelopes.map((e) => ({ id: e.id, name: e.name, amount: e.amount })),
-    periodStart: period.start,
+    periodStart: envStart,
   })
   return {
-    period: { start: period.start, end: period.end },
+    period: { start: envStart, end: period.end },
     statuses: spend.envelopes,
     moneyNow: spend.freeBalanceNow + spend.envelopeReserved,
   }

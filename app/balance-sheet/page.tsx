@@ -101,7 +101,7 @@ export default function BalanceSheetPage() {
         const { data, error } = await fetchAllRows(() =>
           supabase
             .from("transactions")
-            .select("amount, type, kind, date")
+            .select("id, amount, type, kind, date")
             .eq("user_id", user.id)
             .in("kind", ["saving", "investment"])
             .gte("date", monthStart)
