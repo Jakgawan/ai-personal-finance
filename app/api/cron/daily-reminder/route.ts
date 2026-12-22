@@ -64,6 +64,21 @@ export async function GET(req: NextRequest) {
       for (const t of data ?? []) recorded.add(t.user_id as string)
       if ((data ?? []).length < PAGE_SIZE) break
     }
+    // คนที่กด "วันนี้ไม่ได้ใช้เงิน" ถือว่าบันทึกแล้ว ไม่ต้องเตือน
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data, error } = await admin
+        .from("no_spend_days")
+        .select("user_id")
+        .in("user_id", chunk)
+        .eq("day", today)
+        .order("id", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1)
+      // ยังไม่ได้สร้างตาราง (42P01 = Postgres, PGRST205 = Supabase API) -> ถือว่าไม่มีแถว เตือนตามปกติ
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) break
+      if (error) return NextResponse.json({ error: "db" }, { status: 500 })
+      for (const d of data ?? []) recorded.add(d.user_id as string)
+      if ((data ?? []).length < PAGE_SIZE) break
+    }
   }
 
   const targets = rows.filter((r) => !recorded.has(r.user_id))
