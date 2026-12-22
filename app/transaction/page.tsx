@@ -16,6 +16,7 @@ import { pickActiveOpening } from "@/lib/opening-balance"
 import { isSavingKind } from "@/lib/savings"
 import { formatAmount } from "@/lib/daily-budget"
 import { todayLocal } from "@/lib/recurring"
+import { buildTxUpdatePayload } from "@/lib/tx-payload"
 
 type Transaction = {
   id: string
@@ -217,41 +218,43 @@ export default function TransactionPage() {
       return
     }
     setLoading(true)
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
 
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
+      const payload = buildTxUpdatePayload({
+        name, amount: amountNum, date, type, category,
+        cycle_id: cycleId || null, note: note || null, user_id: user.id,
+        kind,
+      })
+
+      if (editId) {
+        const { error } = await supabase.from("transactions").update(payload).eq("id", editId)
+        if (error) {
+          showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+          return
+        }
+      } else {
+        const { error } = await supabase.from("transactions").insert(payload)
+        if (error) {
+          showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+          return
+        }
+        if (payload.type === "income" && payload.kind === "regular") {
+          window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: payload.date } }))
+        }
+      }
+
+      await fetchAll()
+      setShowModal(false)
+    } catch {
+      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
       setLoading(false)
-      return
     }
-
-    const payload = {
-      name, amount: amountNum, date, type, category,
-      cycle_id: cycleId || null, note: note || null, user_id: user.id,
-      kind: type === "income" && kind === "bill_payment" ? "regular" : kind,
-    }
-
-   if (editId) {
-      const { error } = await supabase.from("transactions").update(payload).eq("id", editId)
-      if (error) {
-        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-        setLoading(false)
-        return
-      }
-    } else {
-      const { error } = await supabase.from("transactions").insert(payload)
-      if (error) {
-        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-        setLoading(false)
-        return
-      }
-      if (payload.type === "income" && payload.kind === "regular") {
-        window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: payload.date } }))
-      }
-    }
-
-    await fetchAll()
-    setShowModal(false)
-    setLoading(false)
   }
 
   const handleDelete = (id: string) => {
