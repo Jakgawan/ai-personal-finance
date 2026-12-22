@@ -16,6 +16,8 @@ export type BudgetState = "ok" | "over" | "cycle-negative" | "no-income"
 export type InsightPart = { text: string; bold?: boolean }
 export type Insight = { parts: InsightPart[]; caption?: string }
 
+export const NO_ENTRY_TODAY_TEXT = "วันนี้ยังไม่ได้บันทึกรายการ"
+
 export type DailyBudget = {
   cycleStart: string
   cycleEnd: string
@@ -207,7 +209,7 @@ export function pickInsight(
 
   // (b) วันนี้ยังไม่มีรายการเลย
   if (!transactions.some(t => t.date === todayStr)) {
-    return { parts: [{ text: "วันนี้ยังไม่ได้บันทึกรายการ" }] }
+    return { parts: [{ text: NO_ENTRY_TODAY_TEXT }] }
   }
 
   return null
