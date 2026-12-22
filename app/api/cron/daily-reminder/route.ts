@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase-admin"
 import { getWebPush, sendPush } from "@/lib/push"
-import { isAllowedPushEndpoint } from "@/lib/push-endpoint"
+import { capPerUser, isAllowedPushEndpoint } from "@/lib/push-endpoint"
 import {
   buildReminderMessage,
   computeReminderSpendable,
@@ -10,7 +10,7 @@ import {
   type ReminderMessage,
   type ReminderOpeningRow,
 } from "@/lib/reminder-message"
-import type { IncomeSourceSchedule, PayCycleLike } from "@/lib/income-schedule"
+import { earlyPaydayFromProfile, type IncomeSourceSchedule, type PayCycleLike } from "@/lib/income-schedule"
 import type { EnvelopeInput, Tx } from "@/lib/spendable"
 
 export const dynamic = "force-dynamic"
@@ -19,11 +19,17 @@ export const maxDuration = 60
 const PAGE_SIZE = 1000
 // เวลารวมสูงสุดของการอ่านยอดเงิน — เกินนี้ส่งข้อความเดิม เพื่อให้ยังส่งแจ้งเตือนทันก่อน maxDuration
 const AMOUNT_LOOKUP_MS = 20_000
+const MAX_SUBS_PER_USER = 5
 
 type SubRow = { user_id: string; endpoint: string; p256dh: string; auth: string }
 
 type Owned<T> = T & { user_id: string }
-type ProfileRow = { target_date: string | null; hide_reminder_amount: boolean | null }
+type ProfileRow = {
+  target_date: string | null
+  hide_reminder_amount: boolean | null
+  early_payday: string | null
+  early_payday_for: string | null
+}
 type PageResult<T> = PromiseLike<{ data: T[] | null; error: unknown }>
 
 // อ่านทุกหน้า (เพดาน 1000 แถวของ Supabase) — อ่านพลาด throw ให้ผู้เรียกใช้ข้อความเดิมแทน
@@ -81,7 +87,7 @@ async function loadMessages(
         .in("user_id", ids).order("id", { ascending: true }).range(from, to)
     ),
     fetchAll<Owned<ProfileRow>>((from, to) =>
-      admin.from("financial_profile").select("user_id, target_date, hide_reminder_amount")
+      admin.from("financial_profile").select("user_id, target_date, hide_reminder_amount, early_payday, early_payday_for")
         .in("user_id", ids).order("user_id", { ascending: true }).range(from, to)
     ),
     fetchAll<Owned<EnvelopeInput>>((from, to) =>
@@ -97,6 +103,7 @@ async function loadMessages(
   const envelopesBy = groupByUser(envelopes)
   const inputOf = (id: string) => ({
     today,
+    earlyPayday: earlyPaydayFromProfile(profilesBy.get(id)?.[0]),
     openingRows: openingsBy.get(id) ?? [],
     incomeSources: sourcesBy.get(id) ?? [],
     payCycles: cyclesBy.get(id) ?? [],
@@ -202,7 +209,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const targets = rows.filter((r) => !recorded.has(r.user_id))
+  const targets = capPerUser(rows, MAX_SUBS_PER_USER).filter((r) => !recorded.has(r.user_id))
   const usersSkipped = userIds.filter((id) => recorded.has(id)).length
 
   // ข้อความรายคน — ชุดไหนอ่านข้อมูลไม่สำเร็จ (รวมถึงยังไม่ได้เพิ่มคอลัมน์) ใช้ข้อความเดิมแบบไม่มียอด

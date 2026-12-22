@@ -5,6 +5,7 @@ import { formatAmount, formatMoney } from "./daily-budget"
 import {
   getNextIncomeDate,
   getPreviousIncomeDate,
+  type EarlyPayday,
   type IncomeSourceSchedule,
   type PayCycleLike,
 } from "./income-schedule"
@@ -21,6 +22,7 @@ export type ReminderInput = {
   payCycles: PayCycleLike[]
   targetDate: string | null
   envelopes: EnvelopeInput[] // เฉพาะซองที่ยังใช้งานอยู่
+  earlyPayday?: EarlyPayday | null // เงินเข้าก่อนกำหนดที่ผู้ใช้ยืนยันแล้ว
 }
 
 export type ReminderMessage = { title: string; body: string }
@@ -34,18 +36,22 @@ export function reminderTxSince(input: Omit<ReminderInput, "transactions" | "tar
   const opening = pickActiveOpening(input.openingRows)
   if (!opening) return null
   if (input.envelopes.length === 0) return opening.opening_date
-  const prev = getPreviousIncomeDate(input.today, { incomeSources: input.incomeSources, payCycles: input.payCycles })
+  const prev = getPreviousIncomeDate(input.today, {
+    incomeSources: input.incomeSources,
+    payCycles: input.payCycles,
+    earlyPayday: input.earlyPayday,
+  })
   // วันเริ่มรอบไม่ขึ้นกับวันเงินเข้าครั้งถัดไป จึงส่ง today แทนได้
   const periodStart = getCurrentPeriod(input.today, prev?.date ?? null, input.today, opening.opening_date).start
   return periodStart < opening.opening_date ? periodStart : opening.opening_date
 }
 
 export function computeReminderSpendable(input: ReminderInput): Spendable | null {
-  const { today, incomeSources, payCycles, targetDate, envelopes } = input
+  const { today, incomeSources, payCycles, targetDate, envelopes, earlyPayday } = input
   const opening = pickActiveOpening(input.openingRows)
   if (!opening) return null
-  const next = getNextIncomeDate(today, { incomeSources, payCycles, targetDate })
-  const prev = getPreviousIncomeDate(today, { incomeSources, payCycles })
+  const next = getNextIncomeDate(today, { incomeSources, payCycles, targetDate, earlyPayday })
+  const prev = getPreviousIncomeDate(today, { incomeSources, payCycles, earlyPayday })
   const period = getCurrentPeriod(today, prev?.date ?? null, next.date, opening.opening_date)
   return calcSpendable({
     today,

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { getAuthUser } from "@/lib/supabase-server"
+import { getAuthUser, createUserClient } from "@/lib/supabase-server"
+import { normalizeParsedTransaction, promptCategoryNames, type UserCategory } from "../../../lib/parse-transaction-validate"
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,12 +18,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "invalid categories" }, { status: 400 })
     }
 
-    const categoryNames: string[] = Array.isArray(categories)
-      ? (categories as { name?: unknown }[])
-          .filter(c => !!c && typeof c.name === "string" && c.name.length > 0)
-          .map(c => (c.name as string).slice(0, 100))
-          .slice(0, 200)
-      : []
+    // ไม่เชื่อรายการหมวดจาก client — โหลดหมวดของผู้ใช้เอง (RLS คัดเฉพาะของตัวเอง), error = ไม่มีหมวด
+    let userCategories: UserCategory[] = []
+    if (mode === "full") {
+      const { data, error } = await createUserClient(req).from("categories").select("name, type")
+      if (!error && Array.isArray(data)) userCategories = data as UserCategory[]
+    }
+    const categoryNames = promptCategoryNames(userCategories)
 
     const systemPrompt = `คุณคือระบบแปลงข้อความภาษาไทยเป็นรายการธุรกรรมการเงิน ตอบเป็น JSON เท่านั้น ห้ามมีข้อความอื่นนอก JSON
 
@@ -47,20 +49,18 @@ ${categoryNames.length > 0
           contents: [{ role: "user", parts: [{ text }] }],
           generationConfig: { responseMimeType: "application/json" },
         }),
+        signal: AbortSignal.timeout(25000),
       }
     )
+    if (!response.ok) return NextResponse.json({ error: "upstream error" }, { status: 502 })
 
     const data = await response.json()
     const raw = data.candidates?.[0]?.content?.parts?.[0]?.text
     if (!raw) return NextResponse.json({ error: "no response" }, { status: 500 })
 
-    const parsed = JSON.parse(raw)
-    return NextResponse.json({
-      name: typeof parsed.name === "string" ? parsed.name.slice(0, 100) : "",
-      amount: Number(parsed.amount) || 0,
-      type: parsed.type === "income" ? "income" : "expense",
-      category: mode === "full" && typeof parsed.category === "string" ? parsed.category : null,
-    })
+    const result = normalizeParsedTransaction(JSON.parse(raw), userCategories)
+    if (!result) return NextResponse.json({ error: "no response" }, { status: 500 })
+    return NextResponse.json(result)
   } catch {
     return NextResponse.json({ error: "parse failed" }, { status: 500 })
   }

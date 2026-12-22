@@ -52,6 +52,7 @@ const response = await fetch(
             parts: [{ text: m.content }],
           })),
         }),
+        signal: AbortSignal.timeout(25000),
       }
     )
 
@@ -62,6 +63,9 @@ const response = await fetch(
     }
     return NextResponse.json({ reply: text })
   } catch (error) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      return NextResponse.json({ reply: "ใช้เวลาตอบนานเกินไป กรุณาลองใหม่" }, { status: 504 })
+    }
     return NextResponse.json({ reply: "เกิดข้อผิดพลาด กรุณาลองใหม่" }, { status: 500 })
   }
 }
