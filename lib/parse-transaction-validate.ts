@@ -2,6 +2,27 @@
 
 export type UserCategory = { name: string; type?: string | null }
 
+export type UserEnvelope = { id: string; name: string }
+
+// ซองของผู้ใช้ที่ใส่ใน prompt ได้ (ชื่อไม่ว่าง จำกัดจำนวน) — ชื่อส่งเต็ม เพราะต้องเทียบคำตอบแบบตรงตัว
+export function usableEnvelopes(envelopes: readonly UserEnvelope[]): UserEnvelope[] {
+  return envelopes
+    .filter((e) => !!e && typeof e.id === "string" && typeof e.name === "string" && e.name.length > 0 && e.name.length <= 100)
+    .slice(0, 50)
+}
+
+// id ของซองที่ AI แนะนำ: เฉพาะรายจ่าย และชื่อต้องตรงตัวอักษรกับซองของผู้ใช้ ไม่งั้น null
+export function suggestedEnvelopeId(
+  parsed: unknown,
+  envelopes: readonly UserEnvelope[],
+  type: "income" | "expense"
+): string | null {
+  if (type !== "expense" || typeof parsed !== "object" || parsed === null) return null
+  const wanted = (parsed as Record<string, unknown>).envelope
+  if (typeof wanted !== "string") return null
+  return envelopes.find((e) => e.name === wanted)?.id ?? null
+}
+
 export type ParsedTransaction = {
   name: string
   amount: number | null

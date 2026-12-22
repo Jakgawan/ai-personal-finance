@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuthUser } from "@/lib/supabase-server"
 
+// ให้ฟังก์ชันบน Vercel รอได้เกิน timeout 25 วินาทีของคำขอ AI
+export const maxDuration = 30
+
 export async function POST(req: NextRequest) {
   try {
     const user = await getAuthUser(req)

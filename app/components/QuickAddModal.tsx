@@ -18,7 +18,7 @@ import { mergeBatchRows, sumBatchExpense, type BatchRow } from "@/lib/batch-entr
 import { kindLabel } from "@/lib/kind-label"
 import SlipConsentNotice from "./SlipConsentNotice"
 import { isSavingKind } from "@/lib/savings"
-import { resolveEffectiveEnvelopeId, type EnvelopeLoadState } from "@/lib/envelopes"
+import { rememberedEnvelopeId, resolveEffectiveEnvelopeId, type EnvelopeLoadState } from "@/lib/envelopes"
 
 type Category = { id: string; name: string; type: string; icon: string; color?: string }
 type Cycle = { id: string; name: string }
@@ -90,6 +90,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   const [envelopes, setEnvelopes] = useState<{ id: string; name: string }[]>([])
   const [envelopeId, setEnvelopeId] = useState("")
   const [envelopeLoad, setEnvelopeLoad] = useState<EnvelopeLoadState>("loading")
+  // ซองที่ AI แนะนำ — แค่เน้นชิป ไม่เลือกให้
+  const [suggestedId, setSuggestedId] = useState<string | null>(null)
   // โหมดจดต่อเนื่อง
   const [todayTx, setTodayTx] = useState<BatchRow[]>([])
   const [todayStatus, setTodayStatus] = useState<"loading" | "ok" | "error">("loading")
@@ -100,7 +102,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   const amountRef = useRef<HTMLInputElement>(null)
   const withdrawWarning = useWithdrawWarning({ open, type, kind, amount: Number(amount), refreshKey: savedCount })
 
-  type RecentTx = { name: string | null; amount: number | string; type: string; date: string; category: string | null; kind?: string | null }
+  type RecentTx = { name: string | null; amount: number | string; type: string; date: string; category: string | null; kind?: string | null; envelope_id?: string | null; created_at?: string | null }
   const [recentTx, setRecentTx] = useState<RecentTx[]>([])
   // กดค้างบนรายการบ่อย: timer + ธงบอกว่ากดค้างครบแล้ว (กัน click ตามมาบันทึก)
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -136,10 +138,11 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
       const { data, error } = await supabase
         .from("transactions")
-        .select("name, amount, type, date, category, kind")
+        .select("name, amount, type, date, category, kind, envelope_id, created_at")
         .eq("user_id", user.id)
         .gte("date", from)
         .order("date", { ascending: false })
+        .order("created_at", { ascending: false })
         .limit(500)
       if (cancelled) return
       if (error) {
@@ -277,7 +280,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     setName(""); setAmount(""); setDate(todayLocal())
     setType("expense"); setCategory(""); setCycleId("")
     setKind("regular")
-    setEnvelopeId(""); setEnvelopes([]); setEnvelopeLoad("loading")
+    setEnvelopeId(""); setEnvelopes([]); setEnvelopeLoad("loading"); setSuggestedId(null)
     setInputMode("form"); setAiText(""); setAiError(""); setShowAllCategories(false)
     setShowDetails(false)
     setRecentTx([])
@@ -345,6 +348,10 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       setAmountHint("")
       setName(item.name)
       setCategory(item.category || "")
+      // เลือกซองที่รายการนี้จำไว้; ไม่มีซอง = ไม่ใช้ซอง (ยกเว้นเปิดฟอร์มจากการแตะซอง คงซองนั้นไว้)
+      const remembered = rememberedEnvelopeId(item.envelopeId, type, envelopes)
+      if (remembered || !initialEnvelopeId) setEnvelopeId(remembered)
+      setSuggestedId(null)
       setShowDetails(true)
     }, 500)
   }
@@ -365,6 +372,9 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return
       }
+      const itemEnvelopeId = rememberedEnvelopeId(item.envelopeId, type, envelopes)
+      // โหลดซองพลาด = ตรวจไม่ได้ว่าซองยังใช้อยู่ -> บันทึกแบบไม่ใช้ซอง แต่ต้องบอกผู้ใช้
+      const envelopeSkipped = type === "expense" && !!item.envelopeId && envelopeLoad === "error"
       const { data, error } = await supabase.from("transactions").insert({
         user_id: user.id,
         name: item.name,
@@ -374,6 +384,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         category: item.category,
         cycle_id: null,
         kind: "regular",
+        ...(itemEnvelopeId ? { envelope_id: itemEnvelopeId } : {}),
       }).select("id").single()
       if (error || !data) {
         showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
@@ -389,7 +400,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         setTodayTx(prev => [{ id: newId, name: item.name, amount: item.amount, type, kind: "regular" }, ...prev])
         setSavedCount(n => n + 1)
       }
-      showToast(`บันทึก ${itemLabel(item)} ${formatBaht(item.amount)} แล้ว`, "success", {
+      showToast(`บันทึก ${itemLabel(item)} ${formatBaht(item.amount)} แล้ว${envelopeSkipped ? " (ไม่ได้หักจากซอง เพราะโหลดซองไม่สำเร็จ)" : ""}`, "success", {
         label: "ยกเลิก",
         onClick: async () => {
           const { error: delError } = await supabase.from("transactions").delete().eq("id", newId)
@@ -498,6 +509,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     if (!aiText.trim()) return
     setAiLoading(true)
     setAiError("")
+    setSuggestedId(null)
+    const session = batchSessionRef.current
     try {
       const res = await fetch("/api/parse-transaction", {
         method: "POST",
@@ -506,6 +519,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
           text: aiText,
           mode,
           categories: mode === "full" ? categories.map(c => ({ name: c.name, type: c.type })) : [],
+          envelopes: envelopes.map(e => ({ name: e.name })),
         }),
       })
       const data = await res.json()
@@ -521,6 +535,12 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       // จ่ายบิลใช้ได้เฉพาะรายจ่าย; ประเภทอื่นคงที่ผู้ใช้เลือกไว้
       if (aiType === "income") setKind(prev => (prev === "bill_payment" ? "regular" : prev))
       setCategory(mode === "full" ? (data.category || "") : "")
+      // ไม่เลือกซองให้เอง: กลับเป็น "ไม่ใช้ซอง" (หรือซองที่ผู้ใช้แตะมาจากหน้าแรก) ซองที่ AI แนะนำแค่เน้นไว้
+      setEnvelopeId(initialEnvelopeId ?? "")
+      // ฟอร์มถูกปิดระหว่างรอ = ไม่เก็บคำแนะนำไว้ไปโผล่รอบหน้า
+      if (session === batchSessionRef.current) {
+        setSuggestedId(typeof data.suggestedEnvelopeId === "string" ? data.suggestedEnvelopeId : null)
+      }
       setInputMode("form")
       if (data.name || (mode === "full" && data.category)) setShowDetails(true)
     } catch {
@@ -601,6 +621,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         if (hit) matched = hit.name
       }
       setCategory(matched)
+      setSuggestedId(null)
       if (newType === "income") setKind(prev => (prev === "bill_payment" ? "regular" : prev))
       setShowDetails(true)
       setInputMode("form")
@@ -656,7 +677,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         }
         setSavedCount(n => n + 1)
         // ล้างเฉพาะข้อมูลของรายการ — คงประเภท/วันที่/สถานะกางรายละเอียดไว้จดต่อ
-        setAmount(""); setName(""); setEnvelopeId("")
+        setAmount(""); setName(""); setEnvelopeId(""); setSuggestedId(null)
         setCategory(""); setCategorySearch(""); setCategoryDropdownOpen(false); setShowAllCategories(false)
         setAmountHint(""); setDateHint("")
         amountRef.current?.focus()
@@ -819,6 +840,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                   {[{ id: "", name: "ไม่ใช้ซอง" }, ...envelopeChoices].map(e => {
                     // ระหว่างที่ยังบันทึกไม่ได้ ให้ชิปแสดงตามที่เลือกไว้
                     const selected = (envelopeBlocked ? envelopeId : effectiveEnvelopeId) === e.id
+                    const suggested = e.id !== "" && e.id === suggestedId
                     return (
                       <button
                         key={e.id || "none"}
@@ -826,13 +848,18 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                         role="radio"
                         aria-checked={selected}
                         onClick={() => setEnvelopeId(e.id)}
-                        className={`inline-flex items-center px-3 py-1.5 rounded-full border text-[0.875rem] max-w-full ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[0.875rem] max-w-full ${
                           selected
-                            ? "bg-[#378ADD] border-[#378ADD] text-white"
-                            : "bg-white border-gray-200 text-gray-600"
+                            ? "border bg-[#378ADD] border-[#378ADD] text-white"
+                            : suggested
+                              ? "border-2 bg-white border-[#378ADD] text-gray-800"
+                              : "border bg-white border-gray-200 text-gray-600"
                         }`}
                       >
                         <span className="truncate">{e.name}</span>
+                        {suggested && (
+                          <span className={`shrink-0 text-[0.75rem] font-medium ${selected ? "text-white" : "text-[#378ADD]"}`}>แนะนำ</span>
+                        )}
                       </button>
                     )
                   })}
@@ -849,7 +876,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                     <button
                       key={`${item.name}|${item.amount}|${item.category ?? ""}`}
                       type="button"
-                      disabled={loading}
+                      // รอรู้ก่อนว่าซองที่จำไว้ยังใช้อยู่ไหม ไม่งั้นซองหายเงียบๆ
+                      disabled={loading || (type === "expense" && !!item.envelopeId && envelopeLoad === "loading")}
                       aria-label={`บันทึก ${itemLabel(item)} ${formatBaht(item.amount)}`}
                       onPointerDown={() => startPress(item)}
                       onPointerUp={clearPressTimer}

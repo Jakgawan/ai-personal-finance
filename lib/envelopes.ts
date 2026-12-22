@@ -29,6 +29,16 @@ export function resolveEffectiveEnvelopeId(input: {
   return { envelopeId: envelopes.some((e) => e.id === selectedId) ? selectedId : "", blocked: false }
 }
 
+// ซองที่รายการบ่อยจำไว้ ใช้ได้เฉพาะรายจ่ายและซองยังใช้งานอยู่ ("" = บันทึกแบบไม่ใช้ซอง)
+export function rememberedEnvelopeId(
+  itemEnvelopeId: string | null | undefined,
+  type: string,
+  activeEnvelopes: { id: string }[]
+): string {
+  if (type !== "expense" || !itemEnvelopeId) return ""
+  return activeEnvelopes.some((e) => e.id === itemEnvelopeId) ? itemEnvelopeId : ""
+}
+
 // แนะนำจำนวนซอง (ไม่บล็อก)
 export const ENVELOPE_RECOMMENDED = "แนะนำ 3–5 ซอง"
 

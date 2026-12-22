@@ -52,9 +52,12 @@ describe("normalizeParsedAmount", () => {
   it.each([-50, -0.01, 0, -0, NaN, Infinity, -Infinity, "abc", "", "-5", "Infinity", null, undefined, {}])("%s -> null", (v) => {
     expect(normalizeParsedAmount(v)).toBeNull()
   })
-  // BUG: สเปกบอกว่า string -> null แต่ lib/parse-transaction-validate.ts ใช้ Number(value) จึงรับ "50" เป็น 50
-  it.fails("string ตัวเลข \"50\" -> null ตามสเปก", () => {
-    expect(normalizeParsedAmount("50")).toBeNull()
+  // เจ้าของโปรเจกต์ยอมรับ string ตัวเลขจาก AI ("50" -> 50)
+  it("string ตัวเลข \"50\" -> 50, \"abc\"/\"-5\"/\"0\" -> null", () => {
+    expect(normalizeParsedAmount("50")).toBe(50)
+    expect(normalizeParsedAmount("abc")).toBeNull()
+    expect(normalizeParsedAmount("-5")).toBeNull()
+    expect(normalizeParsedAmount("0")).toBeNull()
   })
 })
 

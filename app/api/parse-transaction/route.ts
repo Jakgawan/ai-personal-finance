@@ -1,6 +1,16 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuthUser, createUserClient } from "@/lib/supabase-server"
-import { normalizeParsedTransaction, promptCategoryNames, type UserCategory } from "../../../lib/parse-transaction-validate"
+import {
+  normalizeParsedTransaction,
+  promptCategoryNames,
+  suggestedEnvelopeId,
+  usableEnvelopes,
+  type UserCategory,
+  type UserEnvelope,
+} from "../../../lib/parse-transaction-validate"
+
+// ให้ฟังก์ชันบน Vercel รอได้เกิน timeout 25 วินาทีของคำขอ AI
+export const maxDuration = 30
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,7 +19,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "unauthorized" }, { status: 401 })
     }
 
-    const { text, mode, categories } = await req.json()
+    const { text, mode, categories, envelopes } = await req.json()
 
     if (typeof text !== "string" || text.length < 1 || text.length > 1000) {
       return NextResponse.json({ error: "invalid text" }, { status: 400 })
@@ -26,10 +36,18 @@ export async function POST(req: NextRequest) {
     }
     const categoryNames = promptCategoryNames(userCategories)
 
+    // envelopes จาก client เป็นแค่สัญญาณว่าต้องการคำแนะนำซอง ไม่ใช้เนื้อหา — โหลดซองที่ใช้งานอยู่เอง, error = ไม่แนะนำ
+    let userEnvelopes: UserEnvelope[] = []
+    if (Array.isArray(envelopes) && envelopes.length > 0) {
+      const { data, error } = await createUserClient(req).from("envelopes").select("id, name").is("archived_at", null)
+      if (!error && Array.isArray(data)) userEnvelopes = usableEnvelopes(data as UserEnvelope[])
+    }
+    const hasEnvelopes = userEnvelopes.length > 0
+
     const systemPrompt = `คุณคือระบบแปลงข้อความภาษาไทยเป็นรายการธุรกรรมการเงิน ตอบเป็น JSON เท่านั้น ห้ามมีข้อความอื่นนอก JSON
 
 รูปแบบ JSON ที่ต้องตอบ:
-{"name": string, "amount": number, "type": "income" หรือ "expense", "category": string หรือ null}
+{"name": string, "amount": number, "type": "income" หรือ "expense", "category": string หรือ null${hasEnvelopes ? `, "envelope": string หรือ null` : ""}}
 
 กฎ:
 - amount เป็นตัวเลขบวกเสมอ (ห้ามติดลบ) ถ้าหาตัวเลขไม่ได้ให้ใส่ 0
@@ -37,7 +55,9 @@ export async function POST(req: NextRequest) {
 - name: สรุปชื่อรายการสั้นๆ จากข้อความ
 ${categoryNames.length > 0
         ? `- category: เลือกจากรายการนี้เท่านั้น [${categoryNames.join(", ")}] ถ้าไม่มีหมวดที่เข้ากันให้ใส่ null`
-        : `- category: ใส่ null เสมอ ไม่ต้องเดา`}`
+        : `- category: ใส่ null เสมอ ไม่ต้องเดา`}${hasEnvelopes
+        ? `\n- envelope: ซองเงินที่เหมาะกับรายจ่ายนี้ที่สุด ตอบชื่อให้ตรงตัวอักษรจากรายการนี้เท่านั้น ${JSON.stringify(userEnvelopes.map((e) => e.name))} ถ้าไม่มีซองที่เข้ากันหรือเป็นรายรับให้ใส่ null`
+        : ""}`
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`,
@@ -58,9 +78,10 @@ ${categoryNames.length > 0
     const raw = data.candidates?.[0]?.content?.parts?.[0]?.text
     if (!raw) return NextResponse.json({ error: "no response" }, { status: 500 })
 
-    const result = normalizeParsedTransaction(JSON.parse(raw), userCategories)
+    const parsed: unknown = JSON.parse(raw)
+    const result = normalizeParsedTransaction(parsed, userCategories)
     if (!result) return NextResponse.json({ error: "no response" }, { status: 500 })
-    return NextResponse.json(result)
+    return NextResponse.json({ ...result, suggestedEnvelopeId: suggestedEnvelopeId(parsed, userEnvelopes, result.type) })
   } catch {
     return NextResponse.json({ error: "parse failed" }, { status: 500 })
   }
