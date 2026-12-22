@@ -1,7 +1,7 @@
 // ซองเงิน (ขั้น 2) — pure helpers ไม่แตะ Supabase
 // ใช้ในหน้า ตั้งค่า > ซองเงิน และหน้าแรก
 
-import { getNextIncomeDate, getPreviousIncomeDate, type IncomeSourceSchedule, type PayCycleLike } from "./income-schedule"
+import { getNextIncomeDate, getPreviousIncomeDate, type EarlyPayday, type IncomeSourceSchedule, type PayCycleLike } from "./income-schedule"
 import { calcSpendable, getCurrentPeriod, type EnvelopeStatus, type Tx } from "./spendable"
 import { pickActiveOpening } from "./opening-balance"
 
@@ -84,6 +84,7 @@ export function computeEnvelopeView(input: {
   payCycles: PayCycleLike[]
   targetDate: string | null
   envelopes: EnvelopeRow[]
+  earlyPayday?: EarlyPayday | null
 }): EnvelopeView | null {
   const opening = pickActiveOpening(input.openingRows)
   if (!opening) return null
@@ -91,8 +92,9 @@ export function computeEnvelopeView(input: {
     incomeSources: input.incomeSources,
     payCycles: input.payCycles,
     targetDate: input.targetDate,
+    earlyPayday: input.earlyPayday,
   })
-  const prev = getPreviousIncomeDate(input.today, { incomeSources: input.incomeSources, payCycles: input.payCycles })
+  const prev = getPreviousIncomeDate(input.today, { incomeSources: input.incomeSources, payCycles: input.payCycles, earlyPayday: input.earlyPayday })
   const period = getCurrentPeriod(input.today, prev?.date ?? null, next.date, opening.opening_date)
   const spend = calcSpendable({
     today: input.today,

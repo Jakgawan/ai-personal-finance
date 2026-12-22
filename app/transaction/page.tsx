@@ -244,6 +244,9 @@ export default function TransactionPage() {
         setLoading(false)
         return
       }
+      if (payload.type === "income" && payload.kind === "regular") {
+        window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: payload.date } }))
+      }
     }
 
     await fetchAll()

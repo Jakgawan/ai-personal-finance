@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { formatAmount } from "@/lib/daily-budget"
-import { todayInBangkok } from "@/lib/income-schedule"
+import { todayInBangkok, earlyPaydayFromProfile } from "@/lib/income-schedule"
 import {
   ENVELOPE_NAME_MAX,
   ENVELOPE_RECOMMENDED,
@@ -54,7 +54,7 @@ export default function EnvelopesSection() {
         supabase.from("opening_balances").select("amount, opening_date, created_at").eq("user_id", user.id),
         supabase.from("income_sources").select("schedule_type, monthly_days").eq("user_id", user.id),
         supabase.from("pay_cycles").select("start_day").eq("user_id", user.id),
-        supabase.from("financial_profile").select("target_date").eq("user_id", user.id).maybeSingle(),
+        supabase.from("financial_profile").select("target_date, early_payday, early_payday_for").eq("user_id", user.id).maybeSingle(),
       ])
       if (envRes.error) {
         setLoadError(true)
@@ -86,6 +86,7 @@ export default function EnvelopesSection() {
           payCycles: (cycRes.data || []) as { start_day: number }[],
           targetDate: (profRes.data?.target_date as string | null | undefined) ?? null,
           envelopes: envRows,
+          earlyPayday: earlyPaydayFromProfile(profRes.data),
         })
       )
     } catch {

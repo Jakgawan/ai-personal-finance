@@ -158,6 +158,9 @@ useEffect(() => {
       return
     }
 
+    if (scanned.type === "income") {
+      window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: scanned.date } }))
+    }
     setSaving(false)
     setShowModal(false)
     cancelScan()

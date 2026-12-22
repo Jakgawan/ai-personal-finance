@@ -14,6 +14,7 @@ import { isValidDateString } from "@/lib/date-valid"
 import { prepareSlipImage } from "@/lib/slip-image"
 import { hasSlipConsent, setSlipConsent } from "@/lib/slip-consent"
 import SlipConsentNotice from "./SlipConsentNotice"
+import { isSavingKind } from "@/lib/savings"
 
 type Category = { id: string; name: string; type: string; icon: string; color?: string }
 type Cycle = { id: string; name: string }
@@ -297,6 +298,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     }
     const newId: string = (data as { id: string }).id
     window.dispatchEvent(new CustomEvent("transactionAdded"))
+    if (type === "income") window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: todayLocal() } }))
     setLoading(false)
     onClose()
     showToast(`บันทึก ${itemLabel(item)} ${formatBaht(item.amount)} แล้ว`, "success", {
@@ -545,6 +547,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       return
     }
     window.dispatchEvent(new CustomEvent("transactionAdded"))
+    // income + bill_payment ถูกบันทึกเป็น regular (ดู kind ด้านบน)
+    if (type === "income" && !isSavingKind(kind)) window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date } }))
     setLoading(false)
     onClose()
     showToast("บันทึกสำเร็จ")

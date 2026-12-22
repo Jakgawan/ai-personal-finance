@@ -8,7 +8,7 @@ import ConfirmModal from "@/app/components/ConfirmModal"
 import { showToast } from "@/app/components/Toast"
 import { MessageCircle } from "lucide-react"
 import { pickActiveOpening } from "@/lib/opening-balance"
-import { todayInBangkok, getNextIncomeDate, getPreviousIncomeDate } from "@/lib/income-schedule"
+import { todayInBangkok, getNextIncomeDate, getPreviousIncomeDate, earlyPaydayFromProfile } from "@/lib/income-schedule"
 import { calcSpendable, getCurrentPeriod } from "@/lib/spendable"
 import { summarizePeriod, buildFinancialContext, pickRecent, summarizeExpenseByCategory } from "@/lib/period-summary"
 
@@ -79,7 +79,7 @@ export default function AIChatPage() {
         supabase.from("transactions").select("name, amount, type, date, kind, envelope_id, created_at, category").eq("user_id", user.id).order("date", { ascending: false }),
         supabase.from("income_sources").select("schedule_type, monthly_days").eq("user_id", user.id),
         supabase.from("pay_cycles").select("start_day").eq("user_id", user.id),
-        supabase.from("financial_profile").select("target_date").eq("user_id", user.id).maybeSingle(),
+        supabase.from("financial_profile").select("target_date, early_payday, early_payday_for").eq("user_id", user.id).maybeSingle(),
         supabase.from("opening_balances").select("amount, opening_date, created_at").eq("user_id", user.id),
         supabase.from("assets").select("value").eq("user_id", user.id),
         supabase.from("liabilities_long").select("balance").eq("user_id", user.id),
@@ -100,8 +100,9 @@ export default function AIChatPage() {
 
       // ช่วงรอบและวิธีนับเดียวกับหน้าแรก
       const today = todayInBangkok()
-      const next = getNextIncomeDate(today, { incomeSources, payCycles: cycles, targetDate })
-      const prev = getPreviousIncomeDate(today, { incomeSources, payCycles: cycles })
+      const earlyPayday = earlyPaydayFromProfile(profRes.data)
+      const next = getNextIncomeDate(today, { incomeSources, payCycles: cycles, targetDate, earlyPayday })
+      const prev = getPreviousIncomeDate(today, { incomeSources, payCycles: cycles, earlyPayday })
       const period = getCurrentPeriod(today, prev?.date ?? null, next.date, activeOpening?.opening_date ?? today)
       const { income, expense } = summarizePeriod(tx, period, today)
       const spend = activeOpening

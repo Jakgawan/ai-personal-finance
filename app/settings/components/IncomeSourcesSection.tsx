@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react"
 import { supabase } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import ConfirmModal from "@/app/components/ConfirmModal"
-import { getNextIncomeDate, todayInBangkok, formatDateLabel } from "@/lib/income-schedule"
+import { getNextIncomeDate, todayInBangkok, formatDateLabel, earlyPaydayFromProfile, type EarlyPayday } from "@/lib/income-schedule"
 import { Plus, Pencil, Trash2, CalendarClock, Scale } from "lucide-react"
 import AdjustBalanceModal from "@/app/components/AdjustBalanceModal"
 import { pickActiveOpening } from "@/lib/opening-balance"
@@ -46,6 +46,7 @@ function presetOf(days: number[]): Frequency {
 export default function IncomeSourcesSection() {
   const [sources, setSources] = useState<IncomeSource[]>([])
   const [targetDate, setTargetDate] = useState<string | null>(null)
+  const [earlyPayday, setEarlyPayday] = useState<EarlyPayday | null>(null)
   const [targetInput, setTargetInput] = useState("")
   const [loaded, setLoaded] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -77,7 +78,7 @@ export default function IncomeSourcesSection() {
         .select("id, name, amount, schedule_type, monthly_days")
         .eq("user_id", user.id)
         .order("created_at"),
-      supabase.from("financial_profile").select("target_date, carryover_pref").eq("user_id", user.id).maybeSingle(),
+      supabase.from("financial_profile").select("target_date, carryover_pref, early_payday, early_payday_for").eq("user_id", user.id).maybeSingle(),
       supabase.from("pay_cycles").select("start_day").eq("user_id", user.id),
       supabase.from("opening_balances").select("id, entered_amount, opening_date, source, created_at").eq("user_id", user.id),
     ])
@@ -101,6 +102,7 @@ export default function IncomeSourcesSection() {
     if (!profRes.error) {
       const td = (profRes.data?.target_date as string | null | undefined) ?? null
       setTargetDate(td)
+      setEarlyPayday(earlyPaydayFromProfile(profRes.data))
       setTargetInput(td ?? "")
       const cp = profRes.data?.carryover_pref as CarryPref | null | undefined
       setCarryPref(cp === "carry" || cp === "reset" ? cp : "ask")
@@ -279,7 +281,7 @@ export default function IncomeSourcesSection() {
   const activeOpening = pickActiveOpening(openingRows)
   const today = todayInBangkok()
   const showContent = loaded && !loadFailed
-  const next = showContent ? getNextIncomeDate(today, { incomeSources: sources, payCycles, targetDate }) : null
+  const next = showContent ? getNextIncomeDate(today, { incomeSources: sources, payCycles, targetDate, earlyPayday }) : null
   const nextLabel = next
     ? next.source === "month_end"
       ? "สิ้นเดือนนี้ (ยังไม่ได้ตั้งวันเงินเข้า)"

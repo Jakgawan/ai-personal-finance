@@ -13,7 +13,7 @@ import { pickActiveOpening } from "@/lib/opening-balance"
 import CategoryIcon from "@/app/components/CategoryIcon"
 import KindBadge from "@/app/components/KindBadge"
 import { pickInsight, formatMoney, formatAmount, formatThaiShortDate } from "@/lib/daily-budget"
-import { todayInBangkok, addDays, getNextIncomeDate, getPreviousIncomeDate, type IncomeSourceSchedule } from "@/lib/income-schedule"
+import { todayInBangkok, addDays, getNextIncomeDate, getPreviousIncomeDate, earlyPaydayFromProfile, type EarlyPayday, type IncomeSourceSchedule } from "@/lib/income-schedule"
 import { calcSpendable, getCurrentPeriod, toLegacyBudget } from "@/lib/spendable"
 import { calcCarryIn } from "@/lib/period-carry-in"
 import { summarizePeriod } from "@/lib/period-summary"
@@ -173,6 +173,7 @@ export default function Dashboard() {
   const [categories, setCategories] = useState<CategoryInfo[]>([])
   const [incomeSources, setIncomeSources] = useState<IncomeSourceRow[]>([])
   const [targetDate, setTargetDate] = useState<string | null>(null)
+  const [earlyPayday, setEarlyPayday] = useState<EarlyPayday | null>(null)
   const [openingRows, setOpeningRows] = useState<OpeningRow[]>([])
   const [openingLoaded, setOpeningLoaded] = useState(false)
   const [openingError, setOpeningError] = useState(false)
@@ -320,7 +321,7 @@ export default function Dashboard() {
         supabase.from("liabilities_long").select("balance").eq("user_id", user.id),
         supabase.from("categories").select("name, icon, color").eq("user_id", user.id),
         supabase.from("income_sources").select("schedule_type, monthly_days, amount").eq("user_id", user.id),
-        supabase.from("financial_profile").select("target_date, carryover_pref, last_period_decided, income_prompt_dismissed").eq("user_id", user.id).maybeSingle(),
+        supabase.from("financial_profile").select("target_date, carryover_pref, last_period_decided, income_prompt_dismissed, early_payday, early_payday_for").eq("user_id", user.id).maybeSingle(),
         supabase.from("envelopes").select("id, name, amount, sort_order").eq("user_id", user.id).is("archived_at", null).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
       ])
       if (txRes.error || cycleRes.error || assetRes.error || liabRes.error || catRes.error || srcRes.error || profRes.error || envRes.error) {
@@ -332,6 +333,7 @@ export default function Dashboard() {
       setIncomeSources((srcRes.data || []) as IncomeSourceRow[])
       const prof = profRes.data as (ProfileState & { target_date: string | null }) | null
       setTargetDate(prof?.target_date ?? null)
+      setEarlyPayday(earlyPaydayFromProfile(profRes.data))
       setProfile({
         carryover_pref: prof?.carryover_pref ?? null,
         last_period_decided: prof?.last_period_decided ?? null,
@@ -366,7 +368,11 @@ export default function Dashboard() {
   useEffect(() => {
     const handler = () => { fetchData() }
     window.addEventListener("transactionAdded", handler)
-    return () => window.removeEventListener("transactionAdded", handler)
+    window.addEventListener("incomeScheduleChanged", handler)
+    return () => {
+      window.removeEventListener("transactionAdded", handler)
+      window.removeEventListener("incomeScheduleChanged", handler)
+    }
   }, [fetchData])
 
   const now = new Date()
@@ -375,8 +381,8 @@ export default function Dashboard() {
 
   // ---- ตัดสินช่วงรอบ "ที่เดียว" ให้ทุกส่วนของ Dashboard ใช้ร่วมกัน (วันเงินเข้าล่าสุด ถึงวันก่อนเงินเข้าครั้งถัดไป) ----
   const today = todayInBangkok()
-  const next = getNextIncomeDate(today, { incomeSources, payCycles: cycles, targetDate })
-  const prev = getPreviousIncomeDate(today, { incomeSources, payCycles: cycles })
+  const next = getNextIncomeDate(today, { incomeSources, payCycles: cycles, targetDate, earlyPayday })
+  const prev = getPreviousIncomeDate(today, { incomeSources, payCycles: cycles, earlyPayday })
   const period = getCurrentPeriod(today, prev?.date ?? null, next.date, activeOpening?.opening_date ?? today)
   const spend = activeOpening
     ? calcSpendable({
@@ -396,7 +402,7 @@ export default function Dashboard() {
   // ---- ขึ้นรอบใหม่ (งาน 5c) ----
   const prevPaydayDate = prev?.date ?? null
   const prevPeriodStart = prevPaydayDate
-    ? getPreviousIncomeDate(addDays(prevPaydayDate, -1), { incomeSources, payCycles: cycles })?.date ?? null
+    ? getPreviousIncomeDate(addDays(prevPaydayDate, -1), { incomeSources, payCycles: cycles, earlyPayday })?.date ?? null
     : null
   const loadFailed: boolean = dataError || openingError
   const transition: PeriodTransition = useMemo(() => {
@@ -577,7 +583,7 @@ export default function Dashboard() {
 
   // รอบก่อนหน้า: จบวันก่อนเริ่มรอบนี้ เริ่มที่วันเงินเข้าครั้งก่อนหน้านั้น (ไม่มี -> วันแรกของเดือน)
   const prevEnd = addDays(period.start, -1)
-  const prevStart = getPreviousIncomeDate(prevEnd, { incomeSources, payCycles: cycles })?.date ?? `${prevEnd.slice(0, 7)}-01`
+  const prevStart = getPreviousIncomeDate(prevEnd, { incomeSources, payCycles: cycles, earlyPayday })?.date ?? `${prevEnd.slice(0, 7)}-01`
   const prevTx = transactions.filter(t => t.date >= prevStart && t.date <= prevEnd && t.date <= today)
   const prevIncome = sumType(prevTx, "income")
   const prevExpense = sumType(prevTx, "expense")
