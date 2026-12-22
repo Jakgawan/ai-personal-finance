@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { supabase } from "@/lib/supabase"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
-import { Lightbulb, Scale, X, Wallet, TriangleAlert, RefreshCw, Eye, EyeOff, PiggyBank, Mail } from "lucide-react"
+import { Lightbulb, Scale, X, Wallet, TriangleAlert, RefreshCw, Eye, EyeOff, PiggyBank, Mail, CircleCheck } from "lucide-react"
 import AdjustBalanceModal from "@/app/components/AdjustBalanceModal"
 import CarryOverModal from "@/app/components/CarryOverModal"
 import { getPeriodTransition, type CarryoverPref, type PeriodTransition } from "@/lib/period-transition"
@@ -12,13 +12,14 @@ import { showToast } from "@/app/components/Toast"
 import { pickActiveOpening } from "@/lib/opening-balance"
 import CategoryIcon from "@/app/components/CategoryIcon"
 import KindBadge from "@/app/components/KindBadge"
-import { pickInsight, formatMoney, formatAmount, formatThaiShortDate } from "@/lib/daily-budget"
+import { pickInsight, formatMoney, formatAmount, formatThaiShortDate, NO_ENTRY_TODAY_TEXT } from "@/lib/daily-budget"
 import { todayInBangkok, addDays, getNextIncomeDate, getPreviousIncomeDate, earlyPaydayFromProfile, type EarlyPayday, type IncomeSourceSchedule } from "@/lib/income-schedule"
 import { calcSpendable, getCurrentPeriod, toLegacyBudget } from "@/lib/spendable"
 import { calcCarryIn } from "@/lib/period-carry-in"
 import { summarizePeriod } from "@/lib/period-summary"
 import { isSavingKind, computeSavingsTotals } from "@/lib/savings"
 import type { EnvelopeRow } from "@/lib/envelopes"
+import { noSpendCardState } from "@/lib/no-spend"
 import dynamic from "next/dynamic"
 
 // กราฟอยู่ล่างหน้า โหลดทีหลังเพื่อให้หน้าแรกเร็วขึ้น (จองความสูง 220 ไว้ไม่ให้เลย์เอาต์ขยับ)
@@ -180,6 +181,12 @@ export default function Dashboard() {
   const [dataError, setDataError] = useState(false)
   const [envelopeRows, setEnvelopeRows] = useState<EnvelopeRow[]>([])
   const [envelopesLoaded, setEnvelopesLoaded] = useState(false)
+  // แถว "วันนี้ไม่ได้ใช้เงิน" ของวันที่ day (null = ยังไม่โหลด/โหลดไม่สำเร็จ -> ซ่อนฟีเจอร์)
+  const [noSpend, setNoSpend] = useState<{ day: string; recorded: boolean } | null>(null)
+  const [noSpendSaving, setNoSpendSaving] = useState(false)
+  const noSpendBusy = useRef<boolean>(false)
+  // เพิ่มทุกครั้งที่กด/ยกเลิกสำเร็จ เพื่อไม่ให้ผลโหลดที่เริ่มก่อนหน้านั้นมาทับ
+  const noSpendSeq = useRef<number>(0)
   const [retrying, setRetrying] = useState(false)
   const [adjustOpen, setAdjustOpen] = useState(false)
   const [dismissedId, setDismissedId] = useState<string | null>(null)
@@ -314,7 +321,9 @@ export default function Dashboard() {
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
-      const [txRes, cycleRes, assetRes, liabRes, catRes, srcRes, profRes, envRes] = await Promise.all([
+      const day = todayInBangkok()
+      const seq = noSpendSeq.current
+      const [txRes, cycleRes, assetRes, liabRes, catRes, srcRes, profRes, envRes, noSpendRes] = await Promise.all([
         supabase.from("transactions").select("*").eq("user_id", user.id).order("date", { ascending: false }),
         supabase.from("pay_cycles").select("*").eq("user_id", user.id),
         supabase.from("assets").select("*").eq("user_id", user.id),
@@ -323,6 +332,7 @@ export default function Dashboard() {
         supabase.from("income_sources").select("schedule_type, monthly_days, amount").eq("user_id", user.id),
         supabase.from("financial_profile").select("target_date, carryover_pref, last_period_decided, income_prompt_dismissed, early_payday, early_payday_for").eq("user_id", user.id).maybeSingle(),
         supabase.from("envelopes").select("id, name, amount, sort_order").eq("user_id", user.id).is("archived_at", null).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
+        supabase.from("no_spend_days").select("id").eq("user_id", user.id).eq("day", day).limit(1),
       ])
       if (txRes.error || cycleRes.error || assetRes.error || liabRes.error || catRes.error || srcRes.error || profRes.error || envRes.error) {
         // โหลดไม่ครบ -> ไม่ทับข้อมูลเดิมด้วยค่าว่าง และไม่คำนวณยอดจากข้อมูลไม่ครบ
@@ -351,6 +361,10 @@ export default function Dashboard() {
         sort_order: r.sort_order === null || r.sort_order === undefined ? null : Number(r.sort_order),
       })))
       setEnvelopesLoaded(true)
+      // โหลดไม่สำเร็จ -> ซ่อนแค่ปุ่มนี้ ไม่บล็อกหน้าแรก
+      if (seq === noSpendSeq.current) {
+        setNoSpend(noSpendRes.error ? null : { day, recorded: (noSpendRes.data ?? []).length > 0 })
+      }
       setDataError(false)
     } catch {
       showToast("โหลดข้อมูลไม่สำเร็จ", "error")
@@ -572,6 +586,7 @@ export default function Dashboard() {
     : null
   const todayTransactions = transactions.filter(t => t.date === today)
   const todayTop3 = todayTransactions.slice(0, 3)
+  const noSpendState = noSpendCardState(insight, todayTransactions.length > 0, noSpend?.day === today ? noSpend.recorded : null)
   const categoryByName = new Map(categories.map(c => [c.name, c]))
   // ยกมา = เงินตอนเริ่มรอบนี้ก่อนรายรับของรอบ (ไม่มียอดตั้งต้น -> ไม่แสดง)
   const carryIn: number | null = spend && activeOpening ? calcCarryIn(activeOpening, transactions, period.start) : null
@@ -627,6 +642,55 @@ export default function Dashboard() {
     }
     return { ...t, balance: bal }
   })
+
+  const removeNoSpend = async (day: string): Promise<void> => {
+    if (noSpendBusy.current) return
+    noSpendBusy.current = true
+    setNoSpendSaving(true)
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) {
+        showToast("ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
+      const { error } = await supabase.from("no_spend_days").delete().eq("user_id", user.id).eq("day", day)
+      if (error) {
+        showToast("ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
+      noSpendSeq.current += 1
+      setNoSpend({ day, recorded: false })
+      showToast("ยกเลิกแล้ว")
+    } catch {
+      showToast("ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
+      noSpendBusy.current = false
+      setNoSpendSaving(false)
+    }
+  }
+
+  const markNoSpend = async (): Promise<void> => {
+    if (noSpendBusy.current) return
+    noSpendBusy.current = true
+    setNoSpendSaving(true)
+    const day = todayInBangkok()
+    try {
+      const { error } = await supabase.from("no_spend_days").insert({ day })
+      // 23505 = มีแถวของวันนี้อยู่แล้ว (เช่น กดจากอีกเครื่อง) ถือว่าสำเร็จ
+      if (error && error.code !== "23505") {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
+      noSpendSeq.current += 1
+      setNoSpend({ day, recorded: true })
+      showToast("บันทึกแล้ว วันนี้ไม่ได้ใช้เงิน", "success", { label: "ยกเลิก", onClick: () => { removeNoSpend(day) } })
+    } catch {
+      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
+      noSpendBusy.current = false
+      setNoSpendSaving(false)
+    }
+  }
 
   const handleRetry = async (): Promise<void> => {
     if (retrying) return
@@ -886,12 +950,41 @@ export default function Dashboard() {
               <Lightbulb size={18} />
             </span>
             <div className="min-w-0">
-              <p className="text-sm text-gray-700">
-                {insight.parts.map((p, i) => (
-                  p.bold ? <span key={i} className="font-bold text-gray-900">{p.text}</span> : <span key={i}>{p.text}</span>
-                ))}
-              </p>
-              {insight.caption && <p className="text-xs text-gray-400 mt-1">{insight.caption}</p>}
+              {/* กดไว้แล้ว: ซ่อนแค่ข้อความ "ยังไม่ได้บันทึก" ส่วน insight อื่นยังแสดง */}
+              {!(noSpendState === "recorded" && insight.parts.some(p => p.text === NO_ENTRY_TODAY_TEXT)) && (
+                <>
+                  <p className="text-sm text-gray-700">
+                    {insight.parts.map((p, i) => (
+                      p.bold ? <span key={i} className="font-bold text-gray-900">{p.text}</span> : <span key={i}>{p.text}</span>
+                    ))}
+                  </p>
+                  {insight.caption && <p className="text-xs text-gray-400 mt-1">{insight.caption}</p>}
+                </>
+              )}
+              {noSpendState === "recorded" && (
+                <>
+                  <p className={`text-sm text-gray-700 ${insight.caption ? "mt-3" : ""}`}>วันนี้ไม่ได้ใช้เงิน</p>
+                  <button
+                    type="button"
+                    onClick={() => removeNoSpend(today)}
+                    disabled={noSpendSaving}
+                    className="min-h-11 -mb-2 text-xs text-[#378ADD] underline underline-offset-2 disabled:opacity-50"
+                  >
+                    ยกเลิก
+                  </button>
+                </>
+              )}
+              {noSpendState === "offer" && (
+                <button
+                  type="button"
+                  onClick={markNoSpend}
+                  disabled={noSpendSaving}
+                  className="mt-3 inline-flex items-center justify-center gap-2 min-h-[var(--btn-height)] border border-gray-200 rounded-lg px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors"
+                >
+                  <CircleCheck size={18} className="text-[#1D9E75] shrink-0" />
+                  วันนี้ไม่ได้ใช้เงิน
+                </button>
+              )}
             </div>
           </div>
         )}
