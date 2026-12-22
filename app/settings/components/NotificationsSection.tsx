@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { BellRing } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
@@ -26,6 +26,70 @@ export default function NotificationsSection() {
   const [enabled, setEnabled] = useState(false)
   const [busy, setBusy] = useState(false)
   const [testing, setTesting] = useState(false)
+  // null = ยังไม่โหลด/โหลดไม่สำเร็จ/ยังไม่มีคอลัมน์ -> ซ่อนสวิตช์
+  const [hideAmount, setHideAmount] = useState<boolean | null>(null)
+  const [savingHide, setSavingHide] = useState(false)
+  const hideBusy = useRef<boolean>(false)
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      try {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (!user) return
+        const { data, error } = await supabase
+          .from("financial_profile")
+          .select("hide_reminder_amount")
+          .eq("user_id", user.id)
+          .maybeSingle()
+        if (cancelled) return
+        if (error) {
+          // 42703 = ยังไม่ได้เพิ่มคอลัมน์ -> ซ่อนเงียบๆ
+          if (error.code !== "42703") showToast("โหลดการตั้งค่าแจ้งเตือนไม่สำเร็จ", "error")
+          return
+        }
+        setHideAmount(data?.hide_reminder_amount === true)
+      } catch {
+        if (!cancelled) showToast("โหลดการตั้งค่าแจ้งเตือนไม่สำเร็จ", "error")
+      }
+    }
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const toggleHideAmount = async () => {
+    if (hideBusy.current || hideAmount === null) return
+    hideBusy.current = true
+    setSavingHide(true)
+    const previous = hideAmount
+    const next = !previous
+    setHideAmount(next)
+    const fail = () => {
+      setHideAmount(previous)
+      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    }
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) {
+        fail()
+        return
+      }
+      const { data, error } = await supabase
+        .from("financial_profile")
+        .update({ hide_reminder_amount: next, updated_at: new Date().toISOString() })
+        .eq("user_id", user.id)
+        .select("user_id")
+      // ไม่มีแถวให้อัปเดต = ไม่ได้บันทึกจริง
+      if (error || !data || data.length === 0) fail()
+    } catch {
+      fail()
+    } finally {
+      hideBusy.current = false
+      setSavingHide(false)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -258,6 +322,35 @@ export default function NotificationsSection() {
             </button>
           )}
         </>
+      )}
+
+      {/* ค่าผูกกับบัญชี จึงแสดงแม้เครื่องนี้รับแจ้งเตือนไม่ได้ */}
+      {status !== "loading" && hideAmount !== null && (
+        <div className="mt-4 bg-white rounded-xl card-padding-token shadow-sm flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium text-gray-800">ซ่อนยอดเงินในแจ้งเตือน</p>
+            <p className="text-xs text-gray-400 mt-1">
+              แจ้งเตือนจะไม่แสดงยอดเงิน เหมาะถ้าคนอื่นเห็นหน้าจอโทรศัพท์คุณ
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={hideAmount}
+            aria-label="ซ่อนยอดเงินในแจ้งเตือน"
+            onClick={toggleHideAmount}
+            disabled={savingHide}
+            className={`relative w-11 h-6 rounded-full transition-colors shrink-0 disabled:opacity-50 ${
+              hideAmount ? "bg-[#1D9E75]" : "bg-gray-300"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                hideAmount ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
+          </button>
+        </div>
       )}
     </div>
   )
