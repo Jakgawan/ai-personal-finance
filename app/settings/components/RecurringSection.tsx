@@ -1,11 +1,12 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { User, Building2, AlertTriangle, CircleCheck, X } from "lucide-react"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { showToast } from "@/app/components/Toast"
-import { processDueRecurring, firstNextDate, todayLocal, type CreatedLog } from "@/lib/recurring"
+import { processDueRecurring, firstNextDate, resumeNextDate, todayLocal, type CreatedLog } from "@/lib/recurring"
+import { isValidDateString } from "@/lib/date-valid"
 import { formatAmount } from "@/lib/daily-budget"
 
 type Recurring = {
@@ -52,16 +53,17 @@ export default function RecurringSection() {
   const [businessId, setBusinessId] = useState<string>("")
 
   const fetchAll = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
 
-    const [{ data: rec }, { data: biz }] = await Promise.all([
+    const [{ data: rec, error: recError }, { data: biz, error: bizError }] = await Promise.all([
       supabase.from("recurring_transactions").select("*").eq("user_id", user.id).order("next_date"),
       supabase.from("businesses").select("*").eq("user_id", user.id),
     ])
 
-    setItems(rec || [])
-    setBusinesses(biz || [])
+    if (recError || bizError) showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    if (!recError) setItems(rec || [])
+    if (!bizError) setBusinesses(biz || [])
   }
 
   const processRecurring = async () => {
@@ -106,39 +108,71 @@ export default function RecurringSection() {
       showToast("จำนวนเงินต้องมากกว่า 0", "error")
       return
     }
-    setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
-
-    const payload = {
-        name, amount: Number(amount), type, category,
-        cycle, start_date: startDate,
-        next_date: firstNextDate(startDate, cycle),
-        user_id: user.id,
-        business_id: businessId || null,
-    }
-
-    const { error } = editItem
-      ? await supabase.from("recurring_transactions").update(payload).eq("id", editItem.id)
-      : await supabase.from("recurring_transactions").insert(payload)
-    if (error) {
-      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-      setLoading(false)
+    if (!isValidDateString(startDate)) {
+      showToast("เลือกวันเริ่มต้นให้ถูกต้อง", "error")
       return
     }
+    setLoading(true)
+    try {
+      const user = await getCurrentUser()
+      if (!user) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
 
-    setShowModal(false)
-    setLoading(false)
-    fetchAll()
+      const payload = {
+          name, amount: Number(amount), type, category,
+          cycle, start_date: startDate,
+          next_date: firstNextDate(startDate, cycle),
+          user_id: user.id,
+          business_id: businessId || null,
+      }
+
+      const { error } = editItem
+        ? await supabase.from("recurring_transactions").update(payload).eq("id", editItem.id)
+        : await supabase.from("recurring_transactions").insert(payload)
+      if (error) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
+
+      setShowModal(false)
+      fetchAll()
+    } catch {
+      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
+      setLoading(false)
+    }
   }
 
   const toggleActive = async (item: Recurring) => {
-    const { error } = await supabase.from("recurring_transactions").update({ is_active: !item.is_active }).eq("id", item.id)
-    if (error) {
+    try {
+      if (item.is_active) {
+        const { error } = await supabase.from("recurring_transactions").update({ is_active: false }).eq("id", item.id)
+        if (error) {
+          showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+          return
+        }
+      } else {
+        // เปิดอีกครั้ง: ข้ามงวดช่วงที่หยุดไว้ (ไม่สร้างย้อนหลัง)
+        // อัปเดตเฉพาะเมื่อแถวยังเป็นค่าเดิม กันทับการแก้จากแท็บอื่น
+        const { data, error } = await supabase
+          .from("recurring_transactions")
+          .update({ is_active: true, next_date: resumeNextDate(item, todayLocal()) })
+          .eq("id", item.id)
+          .eq("is_active", false)
+          .eq("next_date", item.next_date)
+          .select("id")
+        if (error || !data || data.length === 0) {
+          showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+          fetchAll()
+          return
+        }
+      }
+      fetchAll()
+    } catch {
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-      return
     }
-    fetchAll()
   }
 
   const deleteItem = (id: string) => {
@@ -165,7 +199,7 @@ export default function RecurringSection() {
 
   const totalMonthly = activeItems
     .filter(i => i.cycle === "monthly")
-    .reduce((s, i) => i.type === "expense" ? s - i.amount : s + i.amount, 0)
+    .reduce((s, i) => i.type === "expense" ? s - Number(i.amount) : s + Number(i.amount), 0)
 
   return (
     <div className="max-w-3xl">

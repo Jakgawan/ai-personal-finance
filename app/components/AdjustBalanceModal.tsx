@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { Scale, X, Loader2 } from "lucide-react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 import { todayInBangkok } from "@/lib/income-schedule"
 import { parseMoneyInput, openingAmountForNow } from "@/lib/opening-balance"
@@ -40,47 +40,49 @@ export default function AdjustBalanceModal({ open, onClose, onSaved }: Props) {
     setTouched(true)
     if (!valid || num === null || saving) return
     setSaving(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      setSaving(false)
+    try {
+      const user = await getCurrentUser()
+      if (!user) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
+      const today = todayInBangkok()
+      // รายการของวันนี้ที่จดไปแล้ว ต้องชดเชยเพื่อให้ยอดคำนวณตรงกับที่ผู้ใช้พิมพ์
+      const { data: txs, error: txError } = await supabase
+        .from("transactions")
+        .select("type, amount")
+        .eq("user_id", user.id)
+        .eq("date", today)
+      if (txError) {
+        showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
+      let inc = 0
+      let exp = 0
+      for (const t of txs ?? []) {
+        if (t.type === "income") inc += Number(t.amount)
+        else if (t.type === "expense") exp += Number(t.amount)
+      }
+      const { error: insError } = await supabase.from("opening_balances").insert({
+        user_id: user.id,
+        amount: openingAmountForNow(num, inc, exp),
+        entered_amount: num,
+        opening_date: today,
+        source: "adjust",
+      })
+      if (insError) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
+      showToast("ปรับยอดแล้ว", "success")
+      window.dispatchEvent(new CustomEvent("openingBalanceChanged"))
+      onSaved?.()
+      onClose()
+    } catch {
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-      return
-    }
-    const today = todayInBangkok()
-    // รายการของวันนี้ที่จดไปแล้ว ต้องชดเชยเพื่อให้ยอดคำนวณตรงกับที่ผู้ใช้พิมพ์
-    const { data: txs, error: txError } = await supabase
-      .from("transactions")
-      .select("type, amount")
-      .eq("user_id", user.id)
-      .eq("date", today)
-    if (txError) {
+    } finally {
       setSaving(false)
-      showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-      return
     }
-    let inc = 0
-    let exp = 0
-    for (const t of txs ?? []) {
-      if (t.type === "income") inc += Number(t.amount)
-      else if (t.type === "expense") exp += Number(t.amount)
-    }
-    const { error: insError } = await supabase.from("opening_balances").insert({
-      user_id: user.id,
-      amount: openingAmountForNow(num, inc, exp),
-      entered_amount: num,
-      opening_date: today,
-      source: "adjust",
-    })
-    if (insError) {
-      setSaving(false)
-      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-      return
-    }
-    setSaving(false)
-    showToast("ปรับยอดแล้ว", "success")
-    window.dispatchEvent(new CustomEvent("openingBalanceChanged"))
-    onSaved?.()
-    onClose()
   }
 
   return (

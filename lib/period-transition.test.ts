@@ -33,9 +33,9 @@ describe("getPeriodTransition", () => {
     const r = getPeriodTransition({ ...base, transactions: [base.transactions[0]] })
     expect(r).toEqual({ kind: "income-check", payday: "2026-10-20" })
   })
-  it("กด ยังไม่เข้า แล้ว -> carry", () => {
+  it("กด ยังไม่เข้า แล้ว ยังไม่มีรายรับ -> none", () => {
     const r = getPeriodTransition({ ...base, transactions: [base.transactions[0]], incomePromptDismissed: "2026-10-20" })
-    expect(r.kind).toBe("carry")
+    expect(r.kind).toBe("none")
   })
   it("กด ยังไม่เข้า ของ payday เก่า ไม่มีผล", () => {
     const r = getPeriodTransition({ ...base, transactions: [base.transactions[0]], incomePromptDismissed: "2026-09-20" })

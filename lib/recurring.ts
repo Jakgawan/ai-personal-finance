@@ -1,5 +1,6 @@
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
+import { isValidDateString } from "./date-valid"
 
 // รายการที่ถูกสร้างขึ้นจริงในรอบนี้ (ไว้โชว์ log ให้ผู้ใช้เห็น)
 export type CreatedLog = {
@@ -90,6 +91,23 @@ export function firstNextDate(startDate: string, cycle: string): string {
   return current
 }
 
+// next_date ที่ควรใช้เมื่อเปิดรายการที่หยุดไว้อีกครั้ง: งวดแรกตามกำหนดที่ >= วันนี้ (นับวันนี้ด้วย)
+// งวดระหว่างที่หยุดไว้ถูกข้าม ไม่สร้างย้อนหลัง; next_date ผิดรูปแบบ/ยังไม่ถึง = คืนค่าเดิม
+export function resumeNextDate(
+  item: { next_date: string; start_date: string; cycle: string },
+  today: string
+): string {
+  if (!isValidDateString(item.next_date) || item.next_date >= today) return item.next_date
+  const anchor = isValidDateString(item.start_date) ? Number(item.start_date.split("-")[2]) : undefined
+  let current: string = item.next_date
+  let iterations = 0
+  while (current < today && iterations < 10000) {
+    current = addCycle(current, item.cycle, anchor)
+    iterations++
+  }
+  return current
+}
+
 // กันเรียกซ้ำซ้อนภายในแท็บเดียวกัน — ถ้ามีรอบที่กำลังรันอยู่ ให้ใช้ผลลัพธ์เดียวกัน ไม่เริ่มรอบใหม่ซ้อน
 let inFlight: Promise<{ created: CreatedLog[]; errors: number }> | null = null
 
@@ -105,7 +123,7 @@ async function runProcessDueRecurring(): Promise<{ created: CreatedLog[]; errors
   const created: CreatedLog[] = []
   let errors = 0
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getCurrentUser()
   if (!user) return { created, errors }
 
   const today = todayLocal()
@@ -124,6 +142,9 @@ async function runProcessDueRecurring(): Promise<{ created: CreatedLog[]; errors
   }
 
   for (const item of items || []) {
+    // วันที่ไม่ใช่วันจริงบนปฏิทิน -> ข้ามรายการนี้ ไม่คำนวณต่อ
+    if (!isValidDateString(item.next_date) || !isValidDateString(item.start_date)) continue
+
     let current: string = item.next_date
     const rawAnchor = Number(String(item.start_date).split("-")[2])
     const anchor = Number.isFinite(rawAnchor) ? rawAnchor : undefined
@@ -151,8 +172,14 @@ async function runProcessDueRecurring(): Promise<{ created: CreatedLog[]; errors
         .eq("next_date", current)
         .select("id")
 
-      if (claimError || !claimed || claimed.length === 0) {
-        // ที่อื่นจองงวดนี้ไปแล้ว หรือเกิด error ตอน update -> หยุดทำรายการนี้ต่อ ไม่ต้อง insert ซ้ำ
+      if (claimError) {
+        // จองงวดไม่สำเร็จเพราะ error -> นับเป็น error ให้ผู้ใช้รู้
+        errors++
+        break
+      }
+
+      if (!claimed || claimed.length === 0) {
+        // ที่อื่นจองงวดนี้ไปแล้ว -> หยุดทำรายการนี้ต่อ ไม่ต้อง insert ซ้ำ
         break
       }
 

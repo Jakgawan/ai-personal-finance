@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { Building2 } from "lucide-react"
 import ConfirmModal from "@/app/components/ConfirmModal"
 
@@ -48,7 +48,7 @@ export default function BusinessPage() {
   const [confirmState, setConfirmState] = useState<{ message: string; onConfirm: () => void } | null>(null)
 
   const fetchBusinesses = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
     const { data } = await supabase.from("businesses").select("*").eq("user_id", user.id)
     setBusinesses(data || [])
@@ -86,7 +86,7 @@ export default function BusinessPage() {
   const saveBusiness = async () => {
     if (!bizName) return
     setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
     await supabase.from("businesses").insert({ name: bizName, description: bizDesc, user_id: user.id })
     setBizName(""); setBizDesc("")
@@ -125,7 +125,7 @@ export default function BusinessPage() {
   const saveTx = async () => {
     if (!txName || !txAmount || !selected) return
     setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
 
     const payload = {

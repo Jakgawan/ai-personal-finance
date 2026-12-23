@@ -5,6 +5,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Sidebar from "@/app/components/Sidebar"
 import Toast from "@/app/components/Toast"
+import EarlyPaydayPrompt from "@/app/components/EarlyPaydayPrompt"
 import ServiceWorkerRegister from "@/app/components/ServiceWorkerRegister"
 import InAppBrowserNotice from "@/app/components/InAppBrowserNotice"
 import { APP_NAME } from "@/app/manifest"
@@ -65,6 +66,7 @@ export default function RootLayout({
         <ServiceWorkerRegister />
         <InAppBrowserNotice />
         <Sidebar>{children}</Sidebar>
+        <EarlyPaydayPrompt />
         <Toast />
       </body>
     </html>

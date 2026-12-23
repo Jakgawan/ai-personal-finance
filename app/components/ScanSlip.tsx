@@ -1,8 +1,8 @@
 "use client"
 
 import { useState, useRef, useEffect, useCallback } from "react"
-import { supabase } from "@/lib/supabase"
-import { Camera, CheckCircle2, Loader2, X } from "lucide-react"
+import { supabase, getCurrentUser } from "@/lib/supabase"
+import { Camera, CheckCircle2, Loader2, Mail, X } from "lucide-react"
 import { showToast } from "./Toast"
 import { todayInBangkok } from "@/lib/income-schedule"
 import { isValidDateString } from "@/lib/date-valid"
@@ -37,16 +37,45 @@ export default function ScanSlip({ onSuccess }: { onSuccess?: () => void }) {
   const scanIdRef = useRef<number>(0)
   const abortRef = useRef<AbortController | null>(null)
   const [categories, setCategories] = useState<{id: string, name: string, type: string}[]>([])
+  // ซองเงินที่ใช้งานอยู่ และซองที่เลือก ("" = ไม่ใช้ซอง)
+  const [envelopes, setEnvelopes] = useState<{ id: string; name: string }[]>([])
+  const [envelopeId, setEnvelopeId] = useState("")
 
 useEffect(() => {
   const fetchCats = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
-    const { data } = await supabase.from("categories").select("*").eq("user_id", user.id)
+    const { data, error } = await supabase.from("categories").select("*").eq("user_id", user.id)
+    if (error) return
     setCategories(data || [])
   }
   fetchCats()
 }, [])
+
+  // โหลดซองทุกครั้งที่เปิดโมดอล; error = ไม่แสดงแถวซอง ยังบันทึกได้ตามปกติ
+  useEffect(() => {
+    if (!showModal) return
+    let cancelled = false
+    const loadEnvelopes = async () => {
+      try {
+        const user = await getCurrentUser()
+        if (!user || cancelled) return
+        const { data, error } = await supabase
+          .from("envelopes")
+          .select("id, name")
+          .eq("user_id", user.id)
+          .is("archived_at", null)
+          .order("sort_order", { ascending: true })
+          .order("created_at", { ascending: true })
+        if (cancelled) return
+        setEnvelopes(error ? [] : ((data || []) as { id: string; name: string }[]))
+      } catch {
+        if (!cancelled) setEnvelopes([])
+      }
+    }
+    loadEnvelopes()
+    return () => { cancelled = true }
+  }, [showModal])
   
 
   // ยกเลิกการสแกนที่ค้างอยู่ และทำให้ผลที่ตอบกลับมาทีหลังถูกทิ้ง
@@ -57,6 +86,7 @@ useEffect(() => {
     setScanning(false)
     setScanned(null)
     setPreview(null)
+    setEnvelopeId("")
   }, [])
 
   useEffect(() => {
@@ -73,6 +103,7 @@ useEffect(() => {
     const isCurrent = (): boolean => myId === scanIdRef.current
     setScanning(true)
     setScanned(null)
+    setEnvelopeId("")
 
     // อ่านสลิปไม่สำเร็จ: แจ้งผู้ใช้ ล้างภาพเก่า เปิดโมดอลค้างไว้ให้เลือกรูปใหม่
     const failScan = () => {
@@ -136,11 +167,15 @@ useEffect(() => {
       return
     }
     setSaving(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       setSaving(false)
       return
     }
+
+    // ซองใช้ได้เฉพาะรายจ่าย และต้องยังอยู่ในรายการที่โหลดมา
+    const chosenEnvelopeId =
+      scanned.type === "expense" && envelopes.some((e) => e.id === envelopeId) ? envelopeId : ""
 
     const { error } = await supabase.from("transactions").insert({
       user_id: user.id,
@@ -150,6 +185,8 @@ useEffect(() => {
       type: scanned.type,
       category: scanned.category,
       note: "สแกนจากสลิป",
+      // ไม่ใช้ซอง = ไม่ส่งคอลัมน์นี้
+      ...(chosenEnvelopeId ? { envelope_id: chosenEnvelopeId } : {}),
     })
 
     if (error) {
@@ -158,6 +195,9 @@ useEffect(() => {
       return
     }
 
+    if (scanned.type === "income") {
+      window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: scanned.date } }))
+    }
     setSaving(false)
     setShowModal(false)
     cancelScan()
@@ -179,7 +219,7 @@ useEffect(() => {
 
       {showModal && (
         <div className="fixed inset-0 bg-black/40 flex items-end md:items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between px-6 pt-5 pb-3">
               <h2 className="text-lg font-semibold text-gray-800">สแกนสลิป</h2>
               <button onClick={() => { setShowModal(false); cancelScan() }}
@@ -249,7 +289,7 @@ useEffect(() => {
                       className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors ${scanned.type === "expense" ? "bg-[#D85A30] text-white border-[#D85A30]" : "border-gray-200 text-gray-600"}`}>
                       รายจ่าย
                     </button>
-                    <button onClick={() => setScanned({ ...scanned, type: "income" })}
+                    <button onClick={() => { setScanned({ ...scanned, type: "income" }); setEnvelopeId("") }}
                       className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors ${scanned.type === "income" ? "bg-[#1D9E75] text-white border-[#1D9E75]" : "border-gray-200 text-gray-600"}`}>
                       รายรับ
                     </button>
@@ -283,6 +323,30 @@ useEffect(() => {
                   .filter(c => !c.type || c.type === scanned?.type)
                   .map(c => <option key={c.id} value={c.name} />) }
                   </datalist>
+
+                  {scanned.type === "expense" && envelopes.length > 0 && (
+                    <div>
+                      <p className="text-xs text-gray-500 mb-1 flex items-center gap-1"><Mail size={12} /> ซองเงิน</p>
+                      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="ซองเงิน">
+                        {[{ id: "", name: "ไม่ใช้ซอง" }, ...envelopes].map(e => (
+                          <button
+                            key={e.id || "none"}
+                            type="button"
+                            role="radio"
+                            aria-checked={envelopeId === e.id}
+                            onClick={() => setEnvelopeId(e.id)}
+                            className={`inline-flex items-center px-3 py-1.5 rounded-full border text-[0.875rem] max-w-full ${
+                              envelopeId === e.id
+                                ? "bg-[#378ADD] border-[#378ADD] text-white"
+                                : "bg-white border-gray-200 text-gray-600"
+                            }`}
+                          >
+                            <span className="truncate">{e.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <button onClick={handleSave} disabled={saving || !isAmountValid(scanned.amount) || !isValidDateString(scanned.date)}
                     className="w-full bg-[#1D9E75] text-white rounded-lg py-3 text-sm font-medium hover:bg-[#178a64] disabled:opacity-50 transition-colors">

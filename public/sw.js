@@ -40,7 +40,14 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close()
   const raw = (event.notification.data && event.notification.data.url) || "/"
-  const url = new URL(raw, self.location.origin).href
+  // เปิดเฉพาะ URL ของแอปเราเอง ที่เหลือพาไปหน้าแรก
+  let url = new URL("/", self.location.origin).href
+  try {
+    const target = new URL(raw, self.location.origin)
+    if (target.origin === self.location.origin) url = target.href
+  } catch {
+    // URL ผิดรูปแบบ — ใช้หน้าแรก
+  }
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {

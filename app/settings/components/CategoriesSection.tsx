@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { Lightbulb, ClipboardList } from "lucide-react"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import CategoryIcon from "@/app/components/CategoryIcon"
@@ -48,7 +48,7 @@ const handleLoadTemplate = () => {
     message: "โหลด template หมวดหมู่? (จะเพิ่มเข้าไปในรายการที่มีอยู่)",
     onConfirm: async () => {
       setConfirmState(null)
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) return
 
       const { error } = await supabase.from("categories").insert(
@@ -58,6 +58,7 @@ const handleLoadTemplate = () => {
         showToast("โหลด template ไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
         return
       }
+      window.dispatchEvent(new CustomEvent("categoriesChanged"))
       fetchCategories()
     },
     confirmLabel: "โหลดเลย",
@@ -66,13 +67,17 @@ const handleLoadTemplate = () => {
 }
 
   const fetchCategories = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("categories")
       .select("*")
       .eq("user_id", user.id)
       .order("type")
+    if (error) {
+      showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+      return
+    }
     setCategories(data || [])
   }
 
@@ -81,29 +86,36 @@ const handleLoadTemplate = () => {
   const handleSave = async () => {
     if (!name) return
     setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
+    try {
+      const user = await getCurrentUser()
+      if (!user) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
 
-    if (editId) {
-      const { error } = await supabase.from("categories").update({ name, type, color, icon }).eq("id", editId)
-      if (error) {
-        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-        setLoading(false)
-        return
+      if (editId) {
+        const { error } = await supabase.from("categories").update({ name, type, color, icon }).eq("id", editId)
+        if (error) {
+          showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+          return
+        }
+        setEditId(null)
+      } else {
+        const { error } = await supabase.from("categories").insert({ user_id: user.id, name, type, color, icon })
+        if (error) {
+          showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+          return
+        }
       }
-      setEditId(null)
-    } else {
-      const { error } = await supabase.from("categories").insert({ user_id: user.id, name, type, color, icon })
-      if (error) {
-        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-        setLoading(false)
-        return
-      }
+
+      window.dispatchEvent(new CustomEvent("categoriesChanged"))
+      setName(""); setIcon(""); setColor(COLORS[0]); setType("expense")
+      fetchCategories()
+    } catch {
+      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
+      setLoading(false)
     }
-
-    setName(""); setIcon(""); setColor(COLORS[0]); setType("expense")
-    setLoading(false)
-    fetchCategories()
   }
 
   const handleEdit = (cat: Category) => {
@@ -124,6 +136,7 @@ const handleLoadTemplate = () => {
           showToast("ลบไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
           return
         }
+        window.dispatchEvent(new CustomEvent("categoriesChanged"))
         fetchCategories()
       },
       confirmLabel: "ลบ",

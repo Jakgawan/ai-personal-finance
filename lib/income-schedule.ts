@@ -11,6 +11,37 @@ export type NextIncome = {
   source: "income_sources" | "pay_cycles" | "target_date" | "month_end"
 }
 
+// เงินเดือนออกก่อนวันที่ตั้งไว้ (ผู้ใช้ยืนยันเอง): actual = วันที่เงินเข้าจริง, scheduled = วันที่ตั้งไว้
+export type EarlyPayday = { actual: string; scheduled: string }
+
+// ออกก่อนได้ไม่เกินกี่วัน
+const EARLY_PAYDAY_MAX_DAYS = 5
+
+// จำนวนวันจาก b ถึง a (a − b)
+function dayDiff(a: string, b: string): number {
+  const [ay, am, ad] = a.split("-").map(Number)
+  const [by, bm, bd] = b.split("-").map(Number)
+  return Math.round((Date.UTC(ay, am - 1, ad) - Date.UTC(by, bm - 1, bd)) / 86400000)
+}
+
+function isEarlyGap(scheduled: string, actual: string): boolean {
+  const gap = dayDiff(scheduled, actual)
+  return gap >= 1 && gap <= EARLY_PAYDAY_MAX_DAYS
+}
+
+function validEarlyPayday(e: EarlyPayday | null | undefined): EarlyPayday | null {
+  if (!e || !isValidDateString(e.actual) || !isValidDateString(e.scheduled)) return null
+  return isEarlyGap(e.scheduled, e.actual) ? e : null
+}
+
+// แปลงคอลัมน์ใน financial_profile เป็น EarlyPayday (คู่ที่ใช้อยู่ ต้องมีวันที่ครบทั้งคู่)
+export function earlyPaydayFromProfile(
+  row: { early_payday?: string | null; early_payday_for?: string | null } | null | undefined
+): EarlyPayday | null {
+  if (!row?.early_payday || !row.early_payday_for) return null
+  return { actual: row.early_payday, scheduled: row.early_payday_for }
+}
+
 function pad2(n: number): string {
   return String(n).padStart(2, "0")
 }
@@ -88,8 +119,15 @@ export function getNextIncomeDate(
     incomeSources?: IncomeSourceSchedule[] | null
     payCycles?: PayCycleLike[] | null
     targetDate?: string | null
+    earlyPayday?: EarlyPayday | null
   }
 ): NextIncome {
+  // เงินรอบ scheduled เข้าแล้วก่อนกำหนด -> วันเงินเข้าครั้งถัดไปคือรอบหลังจาก scheduled
+  const early = validEarlyPayday(input.earlyPayday)
+  if (early && today >= early.actual && today < early.scheduled) {
+    return getNextIncomeDate(early.scheduled, { ...input, earlyPayday: null })
+  }
+
   // 1) รายได้ประจำ
   const fromSources = minDate(
     (input.incomeSources ?? [])
@@ -129,6 +167,24 @@ export function getPreviousIncomeDate(
   input: {
     incomeSources?: IncomeSourceSchedule[] | null
     payCycles?: PayCycleLike[] | null
+    earlyPayday?: EarlyPayday | null
+  }
+): { date: string; source: "income_sources" | "pay_cycles" } | null {
+  const base = scheduledPreviousIncomeDate(today, input)
+  const early = validEarlyPayday(input.earlyPayday)
+  // ใช้วันที่เงินเข้าจริงแทน จนกว่าจะถึงวันเงินเข้ารอบถัดจาก scheduled
+  // ไม่มีตารางเงินเข้าเหลือแล้ว (base = null) -> ไม่ใช้คู่เก่า
+  if (early && base !== null && today >= early.actual && base.date <= early.scheduled) {
+    return { date: early.actual, source: base.source }
+  }
+  return base
+}
+
+function scheduledPreviousIncomeDate(
+  today: string,
+  input: {
+    incomeSources?: IncomeSourceSchedule[] | null
+    payCycles?: PayCycleLike[] | null
   }
 ): { date: string; source: "income_sources" | "pay_cycles" } | null {
   const fromSources = maxDate(
@@ -142,6 +198,31 @@ export function getPreviousIncomeDate(
   if (fromCycles) return { date: fromCycles, source: "pay_cycles" }
 
   return null
+}
+
+// บันทึกรายรับวันที่ incomeDate แล้วควรถามไหมว่า "เงินเดือนรอบหน้าออกก่อนใช่ไหม"
+// คืนวันที่ตั้งไว้ (scheduled) ถ้าควรถาม, ไม่ควรถาม -> null
+export function shouldAskEarlyPayday(input: {
+  incomeDate: string
+  today: string
+  incomeSources?: IncomeSourceSchedule[] | null
+  payCycles?: PayCycleLike[] | null
+  answeredFor: string | null // วันที่ของรายรับที่ตอบไปแล้วล่าสุด
+  appliedFor?: string | null // วันที่ตั้งไว้ของคู่ที่ใช้อยู่
+}): { scheduled: string } | null {
+  // รายรับลงวันที่ล่วงหน้า ยังไม่ถือว่าเงินเข้า
+  if (!isValidDateString(input.incomeDate) || input.incomeDate > input.today) return null
+  const schedules = { incomeSources: input.incomeSources, payCycles: input.payCycles }
+  const next = getNextIncomeDate(input.incomeDate, schedules)
+  if (next.source !== "income_sources" && next.source !== "pay_cycles") return null
+  const scheduled = next.date
+  if (!isEarlyGap(scheduled, input.incomeDate)) return null
+  if (input.today >= scheduled || input.appliedFor === scheduled) return null
+  // ข้ามเฉพาะเมื่อเคยตอบจากรายรับวันเดียวกันหรือหลังกว่า ของรอบเดียวกัน
+  // (รายรับอื่นที่ตอบ "ไม่ใช่" ก่อนหน้า ไม่บังคำถามของเงินเดือนที่เข้าทีหลัง)
+  const answered = input.answeredFor
+  if (isValidDateString(answered) && answered >= input.incomeDate && getNextIncomeDate(answered, schedules).date === scheduled) return null
+  return { scheduled }
 }
 
 // 'YYYY-MM-DD' -> '25 ต.ค. 2569' (ปี พ.ศ.) สร้าง Date ที่เที่ยง UTC กันวันเลื่อน

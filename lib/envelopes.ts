@@ -1,14 +1,44 @@
 // ซองเงิน (ขั้น 2) — pure helpers ไม่แตะ Supabase
 // ใช้ในหน้า ตั้งค่า > ซองเงิน และหน้าแรก
 
-import { getNextIncomeDate, getPreviousIncomeDate, type IncomeSourceSchedule, type PayCycleLike } from "./income-schedule"
+import { getNextIncomeDate, getPreviousIncomeDate, type EarlyPayday, type IncomeSourceSchedule, type PayCycleLike } from "./income-schedule"
 import { calcSpendable, getCurrentPeriod, type EnvelopeStatus, type Tx } from "./spendable"
+import { envelopePeriodStarts } from "./envelope-rollover"
 import { pickActiveOpening } from "./opening-balance"
 
 // ซองที่ใช้งานอยู่ (archived_at เป็น null) ตามที่เก็บใน DB
 export type EnvelopeRow = { id: string; name: string; amount: number; sort_order: number | null }
 
 export const ENVELOPE_NAME_MAX = 40
+
+export type EnvelopeLoadState = "loading" | "ok" | "error"
+
+// ซองที่จะบันทึกจริงจากฟอร์มจด
+// blocked = เลือกซองจากหน้าแรกไว้ (presetId) แต่รายชื่อซองยังโหลดไม่เสร็จ/โหลดพลาด -> ห้ามบันทึก ไม่งั้นซองหายเงียบๆ
+export function resolveEffectiveEnvelopeId(input: {
+  selectedId: string
+  presetId: string | null | undefined
+  type: string
+  kind: string
+  loadState: EnvelopeLoadState
+  envelopes: { id: string }[]
+}): { envelopeId: string; blocked: boolean } {
+  const { selectedId, presetId, type, kind, loadState, envelopes } = input
+  // ซองใช้ได้เฉพาะรายจ่ายปกติ
+  if (type !== "expense" || kind !== "regular" || selectedId === "") return { envelopeId: "", blocked: false }
+  if (loadState !== "ok") return { envelopeId: "", blocked: selectedId === presetId }
+  return { envelopeId: envelopes.some((e) => e.id === selectedId) ? selectedId : "", blocked: false }
+}
+
+// ซองที่รายการบ่อยจำไว้ ใช้ได้เฉพาะรายจ่ายและซองยังใช้งานอยู่ ("" = บันทึกแบบไม่ใช้ซอง)
+export function rememberedEnvelopeId(
+  itemEnvelopeId: string | null | undefined,
+  type: string,
+  activeEnvelopes: { id: string }[]
+): string {
+  if (type !== "expense" || !itemEnvelopeId) return ""
+  return activeEnvelopes.some((e) => e.id === itemEnvelopeId) ? itemEnvelopeId : ""
+}
 
 // แนะนำจำนวนซอง (ไม่บล็อก)
 export const ENVELOPE_RECOMMENDED = "แนะนำ 3–5 ซอง"
@@ -84,6 +114,8 @@ export function computeEnvelopeView(input: {
   payCycles: PayCycleLike[]
   targetDate: string | null
   envelopes: EnvelopeRow[]
+  earlyPayday?: EarlyPayday | null
+  lastPeriodDecided?: string | null
 }): EnvelopeView | null {
   const opening = pickActiveOpening(input.openingRows)
   if (!opening) return null
@@ -91,19 +123,31 @@ export function computeEnvelopeView(input: {
     incomeSources: input.incomeSources,
     payCycles: input.payCycles,
     targetDate: input.targetDate,
+    earlyPayday: input.earlyPayday,
   })
-  const prev = getPreviousIncomeDate(input.today, { incomeSources: input.incomeSources, payCycles: input.payCycles })
+  const prev = getPreviousIncomeDate(input.today, { incomeSources: input.incomeSources, payCycles: input.payCycles, earlyPayday: input.earlyPayday })
   const period = getCurrentPeriod(input.today, prev?.date ?? null, next.date, opening.opening_date)
+  // ซองยังอยู่รอบก่อนจนกว่ารอบใหม่จะเริ่มจริง
+  const { start: envStart } = envelopePeriodStarts({
+    today: input.today,
+    incomeSources: input.incomeSources,
+    payCycles: input.payCycles,
+    earlyPayday: input.earlyPayday,
+    transactions: input.transactions,
+    lastPeriodDecided: input.lastPeriodDecided ?? null,
+    openingDate: opening.opening_date,
+    fallbackStart: period.start,
+  })
   const spend = calcSpendable({
     today: input.today,
     opening: { amount: opening.amount, opening_date: opening.opening_date },
     transactions: input.transactions,
     nextIncomeDate: next.date,
     envelopes: input.envelopes.map((e) => ({ id: e.id, name: e.name, amount: e.amount })),
-    periodStart: period.start,
+    periodStart: envStart,
   })
   return {
-    period: { start: period.start, end: period.end },
+    period: { start: envStart, end: period.end },
     statuses: spend.envelopes,
     moneyNow: spend.freeBalanceNow + spend.envelopeReserved,
   }

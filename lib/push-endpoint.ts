@@ -21,3 +21,14 @@ export function isAllowedPushEndpoint(url: string): boolean {
   const host = parsed.hostname.toLowerCase()
   return ALLOWED_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`))
 }
+
+// จำกัดจำนวน subscription ต่อผู้ใช้ — เก็บรายการแรกๆ ตามลำดับที่ส่งเข้ามา
+export function capPerUser<T extends { user_id: string }>(rows: readonly T[], max: number): T[] {
+  const counts = new Map<string, number>()
+  return rows.filter((r) => {
+    const n = counts.get(r.user_id) ?? 0
+    if (n >= max) return false
+    counts.set(r.user_id, n + 1)
+    return true
+  })
+}

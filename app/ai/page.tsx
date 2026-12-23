@@ -1,16 +1,17 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import Link from "next/link"
 import ReactMarkdown from "react-markdown"
 import ConfirmModal from "@/app/components/ConfirmModal"
 import { showToast } from "@/app/components/Toast"
 import { MessageCircle } from "lucide-react"
 import { pickActiveOpening } from "@/lib/opening-balance"
-import { todayInBangkok, getNextIncomeDate, getPreviousIncomeDate } from "@/lib/income-schedule"
+import { todayInBangkok, getNextIncomeDate, getPreviousIncomeDate, earlyPaydayFromProfile } from "@/lib/income-schedule"
 import { calcSpendable, getCurrentPeriod } from "@/lib/spendable"
 import { summarizePeriod, buildFinancialContext, pickRecent, summarizeExpenseByCategory } from "@/lib/period-summary"
+import { fetchAllRows } from "@/lib/fetch-all"
 
 type Transaction = {
   name: string
@@ -50,7 +51,7 @@ export default function AIChatPage() {
   }, [messages])
 
   const loadHistory = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
     const { data, error } = await supabase
       .from("chat_history")
@@ -70,16 +71,16 @@ export default function AIChatPage() {
 
   const loadFinancialContext = async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user) {
         setFinancialContext(CONTEXT_LOAD_FAILED)
         return
       }
       const [txRes, srcRes, cycleRes, profRes, openRes, assetRes, liabRes] = await Promise.all([
-        supabase.from("transactions").select("name, amount, type, date, kind, envelope_id, created_at, category").eq("user_id", user.id).order("date", { ascending: false }),
+        fetchAllRows(() => supabase.from("transactions").select("id, name, amount, type, date, kind, envelope_id, created_at, category").eq("user_id", user.id).order("date", { ascending: false }).order("id", { ascending: false })),
         supabase.from("income_sources").select("schedule_type, monthly_days").eq("user_id", user.id),
         supabase.from("pay_cycles").select("start_day").eq("user_id", user.id),
-        supabase.from("financial_profile").select("target_date").eq("user_id", user.id).maybeSingle(),
+        supabase.from("financial_profile").select("target_date, early_payday, early_payday_for").eq("user_id", user.id).maybeSingle(),
         supabase.from("opening_balances").select("amount, opening_date, created_at").eq("user_id", user.id),
         supabase.from("assets").select("value").eq("user_id", user.id),
         supabase.from("liabilities_long").select("balance").eq("user_id", user.id),
@@ -100,8 +101,9 @@ export default function AIChatPage() {
 
       // ช่วงรอบและวิธีนับเดียวกับหน้าแรก
       const today = todayInBangkok()
-      const next = getNextIncomeDate(today, { incomeSources, payCycles: cycles, targetDate })
-      const prev = getPreviousIncomeDate(today, { incomeSources, payCycles: cycles })
+      const earlyPayday = earlyPaydayFromProfile(profRes.data)
+      const next = getNextIncomeDate(today, { incomeSources, payCycles: cycles, targetDate, earlyPayday })
+      const prev = getPreviousIncomeDate(today, { incomeSources, payCycles: cycles, earlyPayday })
       const period = getCurrentPeriod(today, prev?.date ?? null, next.date, activeOpening?.opening_date ?? today)
       const { income, expense } = summarizePeriod(tx, period, today)
       const spend = activeOpening
@@ -144,7 +146,7 @@ export default function AIChatPage() {
     setInput("")
     setLoading(true)
 
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
 
     const { error: userSaveError } = await supabase.from("chat_history").insert({
       user_id: user?.id,
@@ -198,7 +200,7 @@ export default function AIChatPage() {
       message: "ล้างประวัติการสนทนาทั้งหมด?",
       onConfirm: async () => {
         setConfirmState(null)
-        const { data: { user } } = await supabase.auth.getUser()
+        const user = await getCurrentUser()
         if (!user) return
         const { error } = await supabase.from("chat_history").delete().eq("user_id", user.id)
         if (error) {

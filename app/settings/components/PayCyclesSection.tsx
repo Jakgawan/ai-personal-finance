@@ -1,9 +1,10 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { Lightbulb, Check } from "lucide-react"
 import { showToast } from "@/app/components/Toast"
+import { isValidCycleDay } from "@/lib/cycle-day"
 
 type PayCycle = {
   id: string
@@ -21,13 +22,17 @@ export default function PayCyclesSection() {
   const [editId, setEditId] = useState<string | null>(null)
 
   const fetchCycles = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) return
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("pay_cycles")
       .select("*")
       .eq("user_id", user.id)
       .order("start_day")
+    if (error) {
+      showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+      return
+    }
     setCycles(data || [])
   }
 
@@ -35,37 +40,47 @@ export default function PayCyclesSection() {
 
   const handleSave = async () => {
     if (!name || !startDay || !endDay) return
-    setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return
-
-    if (editId) {
-      const { error } = await supabase.from("pay_cycles").update({
-        name, start_day: Number(startDay), end_day: Number(endDay)
-      }).eq("id", editId)
-      if (error) {
-        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-        setLoading(false)
-        return
-      }
-      setEditId(null)
-    } else {
-      const { error } = await supabase.from("pay_cycles").insert({
-        user_id: user.id,
-        name,
-        start_day: Number(startDay),
-        end_day: Number(endDay)
-      })
-      if (error) {
-        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
-        setLoading(false)
-        return
-      }
+    if (!isValidCycleDay(startDay) || !isValidCycleDay(endDay)) {
+      showToast("วันที่ต้องเป็นจำนวนเต็ม 1–31", "error")
+      return
     }
+    setLoading(true)
+    try {
+      const user = await getCurrentUser()
+      if (!user) {
+        showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+        return
+      }
 
-    setName(""); setStartDay(""); setEndDay("")
-    setLoading(false)
-    fetchCycles()
+      if (editId) {
+        const { error } = await supabase.from("pay_cycles").update({
+          name, start_day: Number(startDay), end_day: Number(endDay)
+        }).eq("id", editId)
+        if (error) {
+          showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+          return
+        }
+        setEditId(null)
+      } else {
+        const { error } = await supabase.from("pay_cycles").insert({
+          user_id: user.id,
+          name,
+          start_day: Number(startDay),
+          end_day: Number(endDay)
+        })
+        if (error) {
+          showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+          return
+        }
+      }
+
+      setName(""); setStartDay(""); setEndDay("")
+      fetchCycles()
+    } catch {
+      showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleEdit = (cycle: PayCycle) => {

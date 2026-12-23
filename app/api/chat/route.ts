@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuthUser } from "@/lib/supabase-server"
 
+// ให้ฟังก์ชันบน Vercel รอได้เกิน timeout 25 วินาทีของคำขอ AI
+export const maxDuration = 30
+
 export async function POST(req: NextRequest) {
   try {
     const user = await getAuthUser(req)
@@ -52,6 +55,7 @@ const response = await fetch(
             parts: [{ text: m.content }],
           })),
         }),
+        signal: AbortSignal.timeout(25000),
       }
     )
 
@@ -62,6 +66,9 @@ const response = await fetch(
     }
     return NextResponse.json({ reply: text })
   } catch (error) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      return NextResponse.json({ reply: "ใช้เวลาตอบนานเกินไป กรุณาลองใหม่" }, { status: 504 })
+    }
     return NextResponse.json({ reply: "เกิดข้อผิดพลาด กรุณาลองใหม่" }, { status: 500 })
   }
 }

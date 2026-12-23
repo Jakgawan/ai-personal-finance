@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import Link from "next/link"
 import { CalendarCheck, X, Loader2 } from "lucide-react"
 import { formatAmount } from "@/lib/daily-budget"
 
@@ -9,13 +10,14 @@ type Props = {
   leftover: number
   prevRangeLabel: string // เช่น "5 ต.ค. – 19 ต.ค."
   saving: boolean
+  envelopeRefill: number | null // ยอดซองรอบใหม่รวมเงินยกมา (null = ไม่มีซอง)
   onCarry: (remember: boolean) => void
   onReset: (remember: boolean) => void
   // ปิดด้วย X / พื้นหลัง = ตัดสินใจทีหลัง (จะถามใหม่ตอนเปิดแอปครั้งหน้า)
   onClose: () => void
 }
 
-export default function CarryOverModal({ open, leftover, prevRangeLabel, saving, onCarry, onReset, onClose }: Props) {
+export default function CarryOverModal({ open, leftover, prevRangeLabel, saving, envelopeRefill, onCarry, onReset, onClose }: Props) {
   const [remember, setRemember] = useState<boolean>(false)
 
   // เปิดใหม่ทุกครั้ง ล้างตัวเลือก "จำ"
@@ -53,6 +55,14 @@ export default function CarryOverModal({ open, leftover, prevRangeLabel, saving,
           รอบก่อน ({prevRangeLabel}) เหลือเงิน{" "}
           <span className="font-semibold tabular-nums text-[#1D9E75]">฿{formatAmount(leftover)}</span>
         </p>
+
+        {envelopeRefill !== null && (
+          <p className="text-sm text-gray-700 mt-2">
+            เติมซองรอบใหม่แล้ว <span className="font-semibold tabular-nums">฿{formatAmount(envelopeRefill)}</span>
+            {" · "}
+            <Link href="/settings?tab=envelopes" className="text-[#1D9E75] underline underline-offset-2">แก้ยอด</Link>
+          </p>
+        )}
 
         <label className="flex items-center gap-2 mt-4 text-sm text-gray-700 min-h-11 cursor-pointer">
           <input

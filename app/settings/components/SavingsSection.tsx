@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
 import { showToast } from "@/app/components/Toast"
 
 // รับเฉพาะตัวเลขกับจุดทศนิยม 1 จุด ทศนิยมไม่เกิน 2 ตำแหน่ง
@@ -33,7 +33,7 @@ export default function SavingsSection() {
   useEffect(() => {
     const load = async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser()
+        const user = await getCurrentUser()
         if (!user) {
           setLoadError(true)
           return
@@ -71,7 +71,7 @@ export default function SavingsSection() {
   const handleSave = async () => {
     if (!valid || !changed || saving || sNum === null || iNum === null) return
     setSaving(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       setSaving(false)
       showToast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
@@ -95,7 +95,7 @@ export default function SavingsSection() {
     const next = !hideSavings
     setHideSavings(next)
     setToggling(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getCurrentUser()
     if (!user) {
       setHideSavings(!next)
       setToggling(false)

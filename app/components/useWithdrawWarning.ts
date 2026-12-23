@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { supabase } from "@/lib/supabase"
+import { supabase, getCurrentUser } from "@/lib/supabase"
+import { fetchAllRows } from "@/lib/fetch-all"
 import { computeSavingsTotals, isSavingKind, wouldOverdraw, type SavingsTx } from "@/lib/savings"
 
 type Loaded = { txs: (SavingsTx & { id: string })[]; savingStart: number; investmentStart: number }
@@ -15,22 +16,26 @@ export function useWithdrawWarning(params: {
   kind: string
   amount: number
   excludeId?: string | null
+  refreshKey?: number // เปลี่ยนค่า = โหลดยอดสะสมใหม่ (จดต่อเนื่องโดยไม่ปิดฟอร์ม)
 }): string {
-  const { open, type, kind, amount, excludeId } = params
+  const { open, type, kind, amount, excludeId, refreshKey } = params
   const needs = open && type === "income" && isSavingKind(kind)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   useEffect(() => {
     if (!needs) return
     let cancelled = false
     const load = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await getCurrentUser()
       if (!user || cancelled) return
       const [txRes, profRes] = await Promise.all([
-        supabase
-          .from("transactions")
-          .select("id, amount, type, kind")
-          .eq("user_id", user.id)
-          .in("kind", ["saving", "investment"]),
+        fetchAllRows(() =>
+          supabase
+            .from("transactions")
+            .select("id, amount, type, kind")
+            .eq("user_id", user.id)
+            .in("kind", ["saving", "investment"])
+            .order("id", { ascending: true })
+        ),
         supabase
           .from("financial_profile")
           .select("saving_start, investment_start")
@@ -49,7 +54,7 @@ export function useWithdrawWarning(params: {
     load()
     // cleanup รันตอนฟอร์มปิด/เปิดใหม่ → ล้างตัวเลขเก่า กันฟอร์มที่เปิดใหม่เห็นยอดครั้งก่อน
     return () => { cancelled = true; setLoaded(null) }
-  }, [needs])
+  }, [needs, refreshKey])
 
   if (!needs || !loaded || !Number.isFinite(amount) || amount <= 0) return ""
   const totals = computeSavingsTotals(
