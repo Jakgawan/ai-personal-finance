@@ -12,6 +12,7 @@ import { CATEGORY_COLORS } from "@/lib/category-icons"
 import { topItems, type TopItem } from "@/lib/quick-amounts"
 import { isValidDateString } from "@/lib/date-valid"
 import { prepareSlipImage } from "@/lib/slip-image"
+import { MAX_SLIP_BASE64_LENGTH, SLIP_TOO_LARGE_MESSAGE } from "@/lib/slip-limits"
 import { hasSlipConsent, setSlipConsent } from "@/lib/slip-consent"
 import { formatAmount } from "@/lib/daily-budget"
 import { mergeBatchRows, sumBatchExpense, type BatchRow } from "@/lib/batch-entry"
@@ -575,6 +576,10 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     try {
       const prepared = await prepareSlipImage(file)
       if (!isCurrent()) return
+      if (prepared.base64.length > MAX_SLIP_BASE64_LENGTH) {
+        setSlipError(SLIP_TOO_LARGE_MESSAGE)
+        return
+      }
       const res = await fetch("/api/ocr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

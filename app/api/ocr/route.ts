@@ -10,6 +10,7 @@ import {
   matchCategory,
   type SlipCategory,
 } from "@/lib/typhoon-ocr"
+import { MAX_SLIP_BASE64_LENGTH } from "../../../lib/slip-limits"
 
 type TyphoonStage = null | "typhoon_http" | "typhoon_empty" | "typhoon_timeout" | "skipped_no_key" | "skipped_mime"
 type Provider = "typhoon" | "gemini"
@@ -150,7 +151,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Bad request" })
     }
 
-    if (imageBase64.length > 6_000_000) {
+    if (imageBase64.length > MAX_SLIP_BASE64_LENGTH) {
       return NextResponse.json({ success: false, error: "Image too large" })
     }
 

@@ -7,6 +7,7 @@ import { showToast } from "./Toast"
 import { todayInBangkok } from "@/lib/income-schedule"
 import { isValidDateString } from "@/lib/date-valid"
 import { prepareSlipImage } from "@/lib/slip-image"
+import { MAX_SLIP_BASE64_LENGTH, SLIP_TOO_LARGE_MESSAGE } from "@/lib/slip-limits"
 import { hasSlipConsent, setSlipConsent } from "@/lib/slip-consent"
 import SlipConsentNotice from "./SlipConsentNotice"
 import { matchCategory } from "@/lib/typhoon-ocr"
@@ -107,9 +108,9 @@ useEffect(() => {
     setEnvelopeId("")
 
     // อ่านสลิปไม่สำเร็จ: แจ้งผู้ใช้ ล้างภาพเก่า เปิดโมดอลค้างไว้ให้เลือกรูปใหม่
-    const failScan = () => {
+    const failScan = (message: string = "อ่านสลิปไม่สำเร็จ ลองใหม่หรือกรอกเอง") => {
       if (!isCurrent()) return
-      showToast("อ่านสลิปไม่สำเร็จ ลองใหม่หรือกรอกเอง", "error")
+      showToast(message, "error")
       setScanned(null)
       setPreview(null)
     }
@@ -119,6 +120,10 @@ useEffect(() => {
       if (!isCurrent()) return
       const base64 = prepared.base64
       const mimeType = prepared.mimeType
+      if (base64.length > MAX_SLIP_BASE64_LENGTH) {
+        failScan(SLIP_TOO_LARGE_MESSAGE)
+        return
+      }
       setPreview(`data:${mimeType};base64,${base64}`)
 
       const res = await fetch("/api/ocr", {
