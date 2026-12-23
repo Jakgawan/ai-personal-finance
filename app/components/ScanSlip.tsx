@@ -7,8 +7,10 @@ import { showToast } from "./Toast"
 import { todayInBangkok } from "@/lib/income-schedule"
 import { isValidDateString } from "@/lib/date-valid"
 import { prepareSlipImage } from "@/lib/slip-image"
+import { MAX_SLIP_BASE64_LENGTH, SLIP_TOO_LARGE_MESSAGE } from "@/lib/slip-limits"
 import { hasSlipConsent, setSlipConsent } from "@/lib/slip-consent"
 import SlipConsentNotice from "./SlipConsentNotice"
+import { matchCategory } from "@/lib/typhoon-ocr"
 
 type ScannedData = {
   name: string
@@ -106,9 +108,9 @@ useEffect(() => {
     setEnvelopeId("")
 
     // อ่านสลิปไม่สำเร็จ: แจ้งผู้ใช้ ล้างภาพเก่า เปิดโมดอลค้างไว้ให้เลือกรูปใหม่
-    const failScan = () => {
+    const failScan = (message: string = "อ่านสลิปไม่สำเร็จ ลองใหม่หรือกรอกเอง") => {
       if (!isCurrent()) return
-      showToast("อ่านสลิปไม่สำเร็จ ลองใหม่หรือกรอกเอง", "error")
+      showToast(message, "error")
       setScanned(null)
       setPreview(null)
     }
@@ -118,6 +120,10 @@ useEffect(() => {
       if (!isCurrent()) return
       const base64 = prepared.base64
       const mimeType = prepared.mimeType
+      if (base64.length > MAX_SLIP_BASE64_LENGTH) {
+        failScan(SLIP_TOO_LARGE_MESSAGE)
+        return
+      }
       setPreview(`data:${mimeType};base64,${base64}`)
 
       const res = await fetch("/api/ocr", {
@@ -140,14 +146,16 @@ useEffect(() => {
       }
       const ocrAmount = Number(data.data.amount)
       const amountOk = Number.isFinite(ocrAmount) && ocrAmount > 0
+      const scannedType: "income" | "expense" = data.data.type === "income" ? "income" : "expense"
       setScanned({
         name: data.data.name || "",
         amount: amountOk ? String(ocrAmount) : "",
         amountMissing: !amountOk,
         date: isValidDateString(data.data.date) ? data.data.date : todayInBangkok(),
         dateFromToday: !isValidDateString(data.data.date),
-        type: data.data.type === "income" ? "income" : "expense",
-        category: data.data.category || "",
+        type: scannedType,
+        // เติมเฉพาะหมวดที่ผู้ใช้มีจริงในประเภทนั้น (ใช้ตัวสะกดของผู้ใช้)
+        category: matchCategory(data.data.category, categories, scannedType),
       })
     } catch (err) {
       if (!(err instanceof DOMException && err.name === "AbortError")) failScan()

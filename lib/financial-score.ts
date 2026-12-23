@@ -21,9 +21,13 @@ export function calcFinancialScore(
 
   const savingRate = cycleIncome > 0 ? ((cycleIncome - cycleExpense) / cycleIncome) * 100 : 0
   const savingScore = Math.max(0, Math.min(25, Math.round((savingRate / 20) * 25)))
+  const noActivity = cycleIncome === 0 && cycleExpense === 0
   details.push({
     label: "อัตราออม", score: savingScore, max: 25,
-    tip: savingRate >= 20 ? "ออมเงินได้ดีมาก!" : savingRate <= 0 ? "รายจ่ายมากกว่ารายรับ ควรปรับแผน" : `ออมอยู่ ${savingRate.toFixed(1)}% เป้า 20%`
+    tip: cycleExpense > cycleIncome ? "รายจ่ายมากกว่ารายรับ ควรปรับแผน"
+      : noActivity ? "ยังไม่มีรายรับ-รายจ่ายในรอบนี้"
+      : cycleIncome === cycleExpense ? "รายรับเท่ากับรายจ่าย ยังไม่มีเงินเหลือเก็บ"
+      : savingRate >= 20 ? "ออมเงินได้ดีมาก!" : `ออมอยู่ ${savingRate.toFixed(1)}% เป้า 20%`
   })
   score += savingScore
 
@@ -56,7 +60,9 @@ export function calcFinancialScore(
   const cashflowScore = cycleBalance >= 0 ? 20 : 0
   details.push({
     label: "กระแสเงินสด", score: cashflowScore, max: 20,
-    tip: cycleBalance >= 0 ? "รายรับมากกว่ารายจ่าย ดีมาก!" : "รายจ่ายมากกว่ารายรับ ควรปรับแผน"
+    tip: cycleBalance > 0 ? "รายรับมากกว่ารายจ่าย ดีมาก!"
+      : cycleBalance < 0 ? "รายจ่ายมากกว่ารายรับ ควรปรับแผน"
+      : noActivity ? "ยังไม่มีรายรับ-รายจ่ายในรอบนี้" : "รายรับเท่ากับรายจ่าย"
   })
   score += cashflowScore
 
