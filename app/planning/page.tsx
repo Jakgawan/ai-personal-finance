@@ -708,6 +708,11 @@ const doResetMonth = async () => {
             <option key={c.id} value={c.name}>{c.name}</option>
           ))}
         </select>
+        {addSection !== "income" && (
+          <p className="text-xs text-gray-500">
+            รายรับ เช่น ดอกเบี้ยเงินฝาก ให้ใส่ในหมวด &quot;รายรับ&quot; — รายการในหมวดรายจ่ายจะถูกหักออกจากเงินเหลือสุทธิ
+          </p>
+        )}
       </div>
       <div className="flex gap-3 mt-5">
         <button onClick={() => setShowAddModal(false)}

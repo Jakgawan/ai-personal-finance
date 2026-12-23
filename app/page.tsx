@@ -205,9 +205,11 @@ export default function Dashboard() {
     }
   }
 
+  // วันนี้ตามเวลาไทย ใช้ร่วมกันทั้งหน้า
+  const today = todayInBangkok()
   const savingsTotals = useMemo(
-    () => computeSavingsTotals(transactions, { savingStart: savingsProfile?.savingStart ?? 0, investmentStart: savingsProfile?.investmentStart ?? 0 }),
-    [transactions, savingsProfile]
+    () => computeSavingsTotals(transactions, { savingStart: savingsProfile?.savingStart ?? 0, investmentStart: savingsProfile?.investmentStart ?? 0, today }),
+    [transactions, savingsProfile, today]
   )
   // แตะการ์ด: มีแต่เงินลงทุน -> เลือก "ลงทุน" ให้ นอกนั้น "เก็บเงิน"
   const savingsPresetKind: "saving" | "investment" =
@@ -355,7 +357,6 @@ export default function Dashboard() {
   const currentYear = now.getFullYear()
 
   // ---- ตัดสินช่วงรอบ "ที่เดียว" ให้ทุกส่วนของ Dashboard ใช้ร่วมกัน (วันเงินเข้าล่าสุด ถึงวันก่อนเงินเข้าครั้งถัดไป) ----
-  const today = todayInBangkok()
   const next = getNextIncomeDate(today, { incomeSources, payCycles: cycles, targetDate, earlyPayday })
   const prev = getPreviousIncomeDate(today, { incomeSources, payCycles: cycles, earlyPayday })
   const period = getCurrentPeriod(today, prev?.date ?? null, next.date, activeOpening?.opening_date ?? today)
