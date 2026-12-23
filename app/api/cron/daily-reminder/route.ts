@@ -38,11 +38,20 @@ type PageResult<T> = PromiseLike<{ data: T[] | null; error: unknown }>
 // อ่านทุกหน้า (เพดาน 1000 แถวของ Supabase) — อ่านพลาด throw ให้ผู้เรียกใช้ข้อความเดิมแทน
 async function fetchAll<T>(page: (from: number, to: number) => PageResult<T>): Promise<T[]> {
   const out: T[] = []
+  // ข้อมูลเปลี่ยนระหว่างหน้า แถวเดิมอาจโผล่ซ้ำ -> ตัดซ้ำด้วย id (เก็บแถวแรก)
+  const seen = new Set<unknown>()
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await page(from, from + PAGE_SIZE - 1)
     if (error) throw new Error("read failed")
     const rows = data ?? []
-    for (const r of rows) out.push(r)
+    for (const r of rows) {
+      const id = (r as { id?: unknown }).id
+      if (id !== undefined && id !== null) {
+        if (seen.has(id)) continue
+        seen.add(id)
+      }
+      out.push(r)
+    }
     if (rows.length < PAGE_SIZE) return out
   }
 }
@@ -78,15 +87,15 @@ async function loadMessages(
 ): Promise<Map<string, ReminderMessage>> {
   const [openings, sources, cycles, profiles, envelopes] = await Promise.all([
     fetchAll<Owned<ReminderOpeningRow>>((from, to) =>
-      admin.from("opening_balances").select("user_id, amount, opening_date, created_at")
+      admin.from("opening_balances").select("id, user_id, amount, opening_date, created_at")
         .in("user_id", ids).order("id", { ascending: true }).range(from, to)
     ),
     fetchAll<Owned<IncomeSourceSchedule>>((from, to) =>
-      admin.from("income_sources").select("user_id, schedule_type, monthly_days")
+      admin.from("income_sources").select("id, user_id, schedule_type, monthly_days")
         .in("user_id", ids).order("id", { ascending: true }).range(from, to)
     ),
     fetchAll<Owned<PayCycleLike>>((from, to) =>
-      admin.from("pay_cycles").select("user_id, start_day")
+      admin.from("pay_cycles").select("id, user_id, start_day")
         .in("user_id", ids).order("id", { ascending: true }).range(from, to)
     ),
     fetchAll<Owned<ProfileRow>>((from, to) =>
@@ -124,7 +133,7 @@ async function loadMessages(
   if (since !== null) {
     const sinceDate: string = since
     transactions = await fetchAll<Owned<Tx>>((from, to) =>
-      admin.from("transactions").select("user_id, date, type, amount, kind, envelope_id")
+      admin.from("transactions").select("id, user_id, date, type, amount, kind, envelope_id")
         .in("user_id", ids).gte("date", sinceDate).order("id", { ascending: true }).range(from, to)
     )
   }
@@ -136,7 +145,7 @@ async function loadMessages(
   if (since !== null && envelopes.some((e) => e.carry_over)) {
     const sinceDate: string = since
     carryIns = await fetchAll<Owned<ReminderCarryIn>>((from, to) =>
-      admin.from("envelope_period_balances").select("user_id, envelope_id, period_start, carry_in")
+      admin.from("envelope_period_balances").select("id, user_id, envelope_id, period_start, carry_in")
         .in("user_id", ids).gte("period_start", sinceDate).order("id", { ascending: true }).range(from, to)
     )
   }
@@ -174,6 +183,7 @@ export async function GET(req: NextRequest) {
 
   // อ่าน subscription ทีละ 1000 แถว (เพดานของ Supabase) จนกว่าหน้าสุดท้ายจะไม่เต็ม
   const rows: SubRow[] = []
+  const seenSubs = new Set<string>()
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data: subs, error: subsError } = await admin
       .from("push_subscriptions")
@@ -184,7 +194,13 @@ export async function GET(req: NextRequest) {
     if (subsError) return NextResponse.json({ error: "db" }, { status: 500 })
     const page: SubRow[] = subs ?? []
     // ข้าม endpoint ที่ไม่ใช่ push service ของเบราว์เซอร์ที่รู้จัก
-    for (const r of page) if (isAllowedPushEndpoint(r.endpoint)) rows.push(r)
+    for (const r of page) {
+      // subscription ไม่ได้อ่าน id -> ตัดซ้ำด้วย user_id + endpoint
+      const key = JSON.stringify([r.user_id, r.endpoint])
+      if (seenSubs.has(key) || !isAllowedPushEndpoint(r.endpoint)) continue
+      seenSubs.add(key)
+      rows.push(r)
+    }
     if (page.length < PAGE_SIZE) break
   }
   if (rows.length === 0) {
