@@ -9,6 +9,7 @@ import { isValidDateString } from "@/lib/date-valid"
 import { prepareSlipImage } from "@/lib/slip-image"
 import { hasSlipConsent, setSlipConsent } from "@/lib/slip-consent"
 import SlipConsentNotice from "./SlipConsentNotice"
+import { matchCategory } from "@/lib/typhoon-ocr"
 
 type ScannedData = {
   name: string
@@ -140,14 +141,16 @@ useEffect(() => {
       }
       const ocrAmount = Number(data.data.amount)
       const amountOk = Number.isFinite(ocrAmount) && ocrAmount > 0
+      const scannedType: "income" | "expense" = data.data.type === "income" ? "income" : "expense"
       setScanned({
         name: data.data.name || "",
         amount: amountOk ? String(ocrAmount) : "",
         amountMissing: !amountOk,
         date: isValidDateString(data.data.date) ? data.data.date : todayInBangkok(),
         dateFromToday: !isValidDateString(data.data.date),
-        type: data.data.type === "income" ? "income" : "expense",
-        category: data.data.category || "",
+        type: scannedType,
+        // เติมเฉพาะหมวดที่ผู้ใช้มีจริงในประเภทนั้น (ใช้ตัวสะกดของผู้ใช้)
+        category: matchCategory(data.data.category, categories, scannedType),
       })
     } catch (err) {
       if (!(err instanceof DOMException && err.name === "AbortError")) failScan()
