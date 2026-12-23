@@ -40,6 +40,8 @@ export default function AIChatPage() {
   const [contextReady, setContextReady] = useState(false)
   const [confirmState, setConfirmState] = useState<{ message: string; onConfirm: () => void } | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  // วันที่ (เวลาไทย) ที่ใช้สร้าง context ล่าสุดสำเร็จ; null = ยังไม่สำเร็จ
+  const contextDateRef = useRef<string | null>(null)
 
   useEffect(() => {
     loadHistory()
@@ -69,12 +71,14 @@ export default function AIChatPage() {
 
   const CONTEXT_LOAD_FAILED = "โหลดข้อมูลการเงินของผู้ใช้ไม่สำเร็จ จึงไม่มีตัวเลขการเงิน ห้ามเดาหรือสมมติตัวเลข ให้แจ้งผู้ใช้ว่าดูข้อมูลไม่ได้ในตอนนี้"
 
-  const loadFinancialContext = async () => {
+  // คืนข้อความ context ที่ตั้งลง state (ผู้เรียกใช้ได้ทันทีโดยไม่ต้องรอ render)
+  const loadFinancialContext = async (): Promise<string> => {
+    contextDateRef.current = null
     try {
       const user = await getCurrentUser()
       if (!user) {
         setFinancialContext(CONTEXT_LOAD_FAILED)
-        return
+        return CONTEXT_LOAD_FAILED
       }
       const [txRes, srcRes, cycleRes, profRes, openRes, assetRes, liabRes] = await Promise.all([
         fetchAllRows(() => supabase.from("transactions").select("id, name, amount, type, date, kind, envelope_id, created_at, category").eq("user_id", user.id).order("date", { ascending: false }).order("id", { ascending: false })),
@@ -90,7 +94,7 @@ export default function AIChatPage() {
         // โหลดไม่ครบ -> ไม่ส่งตัวเลขศูนย์ให้ AI
         setFinancialContext(CONTEXT_LOAD_FAILED)
         showToast("โหลดข้อมูลการเงินไม่สำเร็จ", "error")
-        return
+        return CONTEXT_LOAD_FAILED
       }
 
       const tx: Transaction[] = (txRes.data || []) as Transaction[]
@@ -118,7 +122,7 @@ export default function AIChatPage() {
       const totalAssets = (assetRes.data || []).reduce((s, a) => s + Number(a.value), 0)
       const totalLiab = (liabRes.data || []).reduce((s, l) => s + Number(l.balance), 0)
 
-      setFinancialContext(buildFinancialContext({
+      const context: string = buildFinancialContext({
         period,
         income,
         expense,
@@ -128,10 +132,14 @@ export default function AIChatPage() {
         totalLiabilities: totalLiab,
         recent: pickRecent(tx, today, 20),
         byCategory: summarizeExpenseByCategory(tx, period, today),
-      }))
+      })
+      setFinancialContext(context)
+      contextDateRef.current = today
+      return context
     } catch {
       setFinancialContext(CONTEXT_LOAD_FAILED)
       showToast("โหลดข้อมูลการเงินไม่สำเร็จ", "error")
+      return CONTEXT_LOAD_FAILED
     } finally {
       setContextReady(true)
     }
@@ -160,12 +168,17 @@ export default function AIChatPage() {
     }
 
     try {
+      // เปิดหน้าค้างข้ามวัน -> สร้าง context ใหม่ก่อนส่ง
+      const context: string = contextDateRef.current === todayInBangkok()
+        ? financialContext
+        : await loadFinancialContext()
+
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: newMessages.filter(m => !m.temp).slice(-10).map(m => ({ role: m.role, content: m.content })),
-          financialContext,
+          financialContext: context,
         }),
       })
 

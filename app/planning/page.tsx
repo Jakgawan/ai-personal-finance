@@ -75,19 +75,28 @@ export default function PlanningPage() {
   const [resetItems, setResetItems] = useState<string[]>([])
   const [confirmState, setConfirmState] = useState<{ message: string; onConfirm: () => void } | null>(null)
 
+  // กันคำตอบเก่าที่มาช้าทับปีปัจจุบัน: เอาเฉพาะคำขอล่าสุด
+  const fetchSeqRef = useRef<number>(0)
+  // ปีที่เลือกอยู่ตอนนี้ (ผู้เรียกที่ถือ closure เก่าจะได้โหลดปีปัจจุบันเสมอ)
+  const yearRef = useRef<number>(year)
+
   const fetchItems = async () => {
+  const seq = ++fetchSeqRef.current
+  const requestYear = yearRef.current
   const user = await getCurrentUser()
+  if (seq !== fetchSeqRef.current) return
   if (!user) { setLoading(false); return }
   const [{ data, error }, { data: catData, error: catError }] = await Promise.all([
-    supabase.from("planning_items").select("*").eq("user_id", user.id).eq("year", year).order("section"),
+    supabase.from("planning_items").select("*").eq("user_id", user.id).eq("year", requestYear).order("section"),
     supabase.from("categories").select("*").eq("user_id", user.id),
   ])
+  if (seq !== fetchSeqRef.current) return
   if (error || catError) showToast("โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", "error")
   // อ่านพลาด -> คงรายการเดิมไว้ เฉพาะเมื่อเป็นปีเดียวกัน (ไม่เอาข้อมูลปีอื่นมาแสดงใต้ปีใหม่)
   if (!error) {
     setItems((data || []) as PlanItem[])
-    setItemsYear(year)
-  } else if (itemsYear !== year) {
+    setItemsYear(requestYear)
+  } else if (itemsYear !== requestYear) {
     setItems([])
     setItemsYear(null)
   }
@@ -95,7 +104,7 @@ export default function PlanningPage() {
   setLoading(false)
 }
 
-  useEffect(() => { pendingAlignRef.current = true; fetchItems() }, [year])
+  useEffect(() => { yearRef.current = year; pendingAlignRef.current = true; fetchItems() }, [year])
 
   // Mobile only: scroll the table so the current month sits right after the sticky first column
   const scrollRef = useRef<HTMLDivElement>(null)

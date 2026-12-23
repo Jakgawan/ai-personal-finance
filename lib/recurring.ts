@@ -81,11 +81,11 @@ export function firstNextDate(startDate: string, cycle: string): string {
   const rawAnchor = Number(startDate.split("-")[2])
   const anchor = Number.isFinite(rawAnchor) ? rawAnchor : undefined
   let current = startDate
-  let iterations = 0
 
-  while (current <= today && iterations < 1000) {
+  // ไม่จำกัดจำนวนรอบ: addCycle เลื่อนวันไปข้างหน้าเสมอ (cycle ที่ไม่รู้จักจะ throw) จึงจบแน่นอน
+  // เพดานเดิมทำให้วันเริ่มที่เก่ามากได้ next_date ที่ยังอยู่ในอดีต
+  while (current <= today) {
     current = addCycle(current, cycle, anchor)
-    iterations++
   }
 
   return current

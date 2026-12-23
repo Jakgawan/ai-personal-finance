@@ -209,6 +209,9 @@ export default function Dashboard() {
     () => computeSavingsTotals(transactions, { savingStart: savingsProfile?.savingStart ?? 0, investmentStart: savingsProfile?.investmentStart ?? 0 }),
     [transactions, savingsProfile]
   )
+  // แตะการ์ด: มีแต่เงินลงทุน -> เลือก "ลงทุน" ให้ นอกนั้น "เก็บเงิน"
+  const savingsPresetKind: "saving" | "investment" =
+    savingsTotals.saving < 0.5 && savingsTotals.investment > 0 ? "investment" : "saving"
   const showSavingsCard =
     savingsProfile !== null &&
     (transactions.some(t => isSavingKind(t.kind)) || savingsProfile.savingStart > 0 || savingsProfile.investmentStart > 0)
@@ -1127,11 +1130,11 @@ export default function Dashboard() {
         <div
           role="button"
           tabIndex={0}
-          onClick={() => window.dispatchEvent(new CustomEvent("openQuickAdd", { detail: { amount: null, type: "expense", kind: "saving" } }))}
+          onClick={() => window.dispatchEvent(new CustomEvent("openQuickAdd", { detail: { amount: null, type: "expense", kind: savingsPresetKind } }))}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault()
-              window.dispatchEvent(new CustomEvent("openQuickAdd", { detail: { amount: null, type: "expense", kind: "saving" } }))
+              window.dispatchEvent(new CustomEvent("openQuickAdd", { detail: { amount: null, type: "expense", kind: savingsPresetKind } }))
             }
           }}
           className="bg-white rounded-xl p-3 md:p-4 shadow-sm mb-3 md:mb-4 cursor-pointer"

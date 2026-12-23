@@ -59,7 +59,10 @@ export function topItems(
 
   return [...groups.values()]
     .filter(g => g.count >= minCount)
-    .sort((a, b) => b.count - a.count || (a.latest < b.latest ? 1 : a.latest > b.latest ? -1 : 0))
+    .sort((a, b) =>
+      b.count - a.count ||
+      (a.latest < b.latest ? 1 : a.latest > b.latest ? -1 : 0) ||
+      (a.latestAt < b.latestAt ? 1 : a.latestAt > b.latestAt ? -1 : 0))
     .slice(0, limit)
     .map(g => ({
       name: g.name,

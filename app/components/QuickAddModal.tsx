@@ -33,7 +33,7 @@ type Props = {
   initialAmount?: number | null
   initialType?: "expense" | "income"
   initialDate?: string | null
-  initialKind?: "saving" | null
+  initialKind?: "saving" | "investment" | null
   // จากการแตะซองบนหน้าแรก: เลือกซอง + ตั้งชื่อรายการเป็นชื่อซอง
   initialEnvelopeId?: string | null
   initialEnvelopeName?: string | null

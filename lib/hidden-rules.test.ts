@@ -273,12 +273,10 @@ describe("H9 recurring", () => {
     const r = await processDueRecurring()
     expect(r.created.map(c => c.date)).toEqual(["2026-10-11", "2026-11-11", "2026-12-11"])
   })
-  it("firstNextDate หยุดหลัง 1000 รอบ (ไม่วนไม่จบ)", () => {
-    // weekly จาก 1900-01-01 + 1000 สัปดาห์ = 7000 วัน ยังไม่ถึงวันนี้ -> คืนค่าที่ยังเป็นอดีต
-    const expected = new Date(Date.UTC(1900, 0, 1) + 7000 * 86400000).toISOString().slice(0, 10)
-    const r = firstNextDate("1900-01-01", "weekly")
-    expect(r).toBe(expected)
-    expect(r < "2026-12-11").toBe(true)
+  it("firstNextDate วันเริ่มเก่ามากก็ยังคืนงวดแรกหลังวันนี้ (ไม่มีเพดานรอบ)", () => {
+    // โค้ดเก่าหยุดที่ 1000 รอบ จึงคืนวันในอดีต
+    // weekly จาก 1900-01-01 (จันทร์) วันนี้ 2026-12-11 (ศุกร์) -> จันทร์ถัดไป
+    expect(firstNextDate("1900-01-01", "weekly")).toBe("2026-12-14")
   })
   it("firstNextDate ปกติ: คืนงวดแรกหลังวันนี้", () => {
     expect(firstNextDate("2026-12-01", "monthly")).toBe("2027-01-01")
