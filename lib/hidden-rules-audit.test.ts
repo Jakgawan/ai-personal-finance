@@ -764,12 +764,12 @@ describe("AI routes", () => {
     const c = [{ name: "Food", type: "expense" }]
     expect([matchCategory(" food ", c, "expense"), matchCategory("Food", c, "income"), matchCategory("Food & Beverage", c)]).toEqual(["Food", "", ""])
   })
-  it("RULE: image limit: base64 of 6,000,000 accepted, 6,000,001 rejected; maxDuration 60 (app/api/ocr/route.ts:153)", async () => {
+  it("RULE: image limit: base64 of 4,300,000 accepted, 4,300,001 rejected; maxDuration 60 (app/api/ocr/route.ts:154)", async () => {
     stubFetch(() => gemini('{"type":"expense"}'))
     vi.stubEnv("TYPHOON_API_KEY", "")
     const send = async (n: number) => (await (await ocrPOST(jsonReq({ imageBase64: "a".repeat(n), mimeType: "image/png" }))).json())
-    expect((await send(6_000_000)).success).toBe(true)
-    expect((await send(6_000_001)).error).toBe("Image too large")
+    expect((await send(4_300_000)).success).toBe(true)
+    expect((await send(4_300_001)).error).toBe("Image too large")
     expect(ocrMax).toBe(60)
   })
   it("RULE: Typhoon reads only png/jpeg; other types and missing key go to Gemini (app/api/ocr/route.ts:158)", async () => {
