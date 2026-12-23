@@ -1,4 +1,4 @@
-// ตรวจ "กฎที่ซ่อนอยู่" ทีละข้อที่ขอบเขตทั้งสองด้าน — it.fails = ข้ออ้าง (คอมเมนต์/CLAUDE.md) ไม่ตรงกับพฤติกรรมจริง
+// ตรวจ "กฎที่ซ่อนอยู่" ทีละข้อที่ขอบเขตทั้งสองด้าน
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
@@ -268,9 +268,10 @@ describe("daily budget and summaries", () => {
     expect(isCategoryInsight(insightFor(1200, 1000))).toBe(true)
     expect(isCategoryInsight(insightFor(1199, 1000))).toBe(false)
   })
-  // BUG: CLAUDE.md อ่านว่า "หมวด 7 วัน >= 100 และ >= 20% เกินสัปดาห์ก่อน" แต่โค้ดใช้ "ส่วนที่เพิ่ม >= 100"
-  it.fails("RULE: CLAUDE.md wording - category 7-day total >= 100 and >= 20% over previous week triggers insight (lib/daily-budget.ts:195)", () => {
-    expect(isCategoryInsight(insightFor(150, 100))).toBe(true)
+  it("RULE: CLAUDE.md wording - the increase must be >= 100, a category total >= 100 is not enough (lib/daily-budget.ts:195)", () => {
+    expect(isCategoryInsight(insightFor(150, 100))).toBe(false) // รวม >= 100 และ +50% แต่เพิ่มแค่ 50
+    expect(isCategoryInsight(insightFor(100, 0))).toBe(true)
+    expect(isCategoryInsight(insightFor(99.99, 0))).toBe(false)
   })
   it("RULE: insight looks only at the single top category (lib/daily-budget.ts:191)", () => {
     const i = insightFor(1000, 1000, [{ date: "2026-05-14", type: "expense", amount: 900, category: "รถ" }])
@@ -330,13 +331,14 @@ describe("top items", () => {
     expect(run([row("2026-05-30", "b", 5, { kind: "bill_payment" }), row("2026-05-30", "b", 5, { kind: "bill_payment" })])).toHaveLength(0)
     expect(run([row("2026-05-30", "z", 0.004), row("2026-05-30", "z", 0.004)])).toHaveLength(0)
   })
-  // BUG: คอมเมนต์บอก "เสมอกันเอาที่จดล่าสุดก่อน" แต่ sort เทียบแค่วันที่ ไม่เทียบ created_at
-  it.fails("RULE: ties go to the most recently recorded item (lib/quick-amounts.ts:62)", () => {
-    const rows = [
-      row("2026-05-30", "old", 1, { created_at: "1" }), row("2026-05-30", "old", 1, { created_at: "2" }),
-      row("2026-05-30", "new", 2, { created_at: "3" }), row("2026-05-30", "new", 2, { created_at: "4" }),
-    ]
-    expect(run(rows)[0].name).toBe("new")
+  it("RULE: ties go to the most recently recorded item: newer date, then newer created_at (lib/quick-amounts.ts:62)", () => {
+    const pair = (name: string, date: string, created_at: string) => [1, 2].map(() => row(date, name, name === "old" ? 1 : 2, { created_at }))
+    const older = pair("old", "2026-05-30", "1")
+    const newer = pair("new", "2026-05-30", "2")
+    expect(run([...older, ...newer])[0].name).toBe("new")
+    expect(run([...newer, ...older])[0].name).toBe("new")
+    // วันที่ใหม่กว่าชนะ แม้ created_at เก่ากว่า
+    expect(run([...pair("old", "2026-05-29", "9"), ...newer])[0].name).toBe("new")
   })
 })
 
@@ -348,23 +350,36 @@ describe("financial score", () => {
   it("RULE: saving rate reaches full 25 points at 20%, floor 0 (lib/financial-score.ts:23)", () => {
     expect([part(score(100, 80), 0), part(score(100, 82), 0), part(score(100, 200), 0)]).toEqual([25, 23, 0])
   })
-  it("RULE: debt/annual income tiers 35 / 50 / 70 percent (lib/financial-score.ts:34)", () => {
+  it("RULE: debt/annual income tiers 35 / 50 / 70 percent (lib/financial-score.ts:38)", () => {
     const d = (debt: number) => part(score(100, 0, { debt }), 1)
     expect([d(420), d(421), d(600), d(601), d(840), d(841)]).toEqual([25, 15, 15, 8, 8, 0])
   })
-  it("RULE: debt without income scores 0 (lib/financial-score.ts:32)", () => {
+  it("RULE: debt without income scores 0 (lib/financial-score.ts:36)", () => {
     expect([part(score(0, 0, { debt: 1 }), 1), part(score(0, 0), 1)]).toEqual([0, 25])
   })
-  it("RULE: emergency fund full at 6 months; no expense = 0 (lib/financial-score.ts:47)", () => {
+  it("RULE: emergency fund full at 6 months; no expense = 0 (lib/financial-score.ts:51)", () => {
     expect([part(score(0, 100, { assets: 600 }), 2), part(score(0, 100, { assets: 300 }), 2), part(score(0, 0, { assets: 600 }), 2)]).toEqual([20, 10, 0])
   })
-  it("RULE: consistency counts the last 7 days including today (lib/financial-score.ts:63)", () => {
+  it("RULE: consistency counts the last 7 days including today (lib/financial-score.ts:69)", () => {
     expect(part(score(0, 0, { dates: ["2026-05-04"] }), 4)).toBe(1)
     expect(part(score(0, 0, { dates: ["2026-05-03", "2026-05-11"] }), 4)).toBe(0)
   })
-  // BUG: รายรับ 0 รายจ่าย 0 ขึ้น "รายจ่ายมากกว่ารายรับ" ขณะที่ช่องกระแสเงินสดบอก "รายรับมากกว่ารายจ่าย ดีมาก!"
-  it.fails("RULE: saving tip says expense exceeds income only when it does (lib/financial-score.ts:26)", () => {
-    expect(score(0, 0).details[0].tip).not.toContain("รายจ่ายมากกว่ารายรับ")
+  it("RULE: saving tip says expense exceeds income only when it does; 0/0 and equal have own texts (lib/financial-score.ts:27)", () => {
+    const tip = (i: number, e: number) => score(i, e).details[0].tip
+    expect(tip(0, 0)).toBe("ยังไม่มีรายรับ-รายจ่ายในรอบนี้")
+    expect(tip(100, 100)).toBe("รายรับเท่ากับรายจ่าย ยังไม่มีเงินเหลือเก็บ")
+    expect(tip(100, 100.01)).toBe("รายจ่ายมากกว่ารายรับ ควรปรับแผน")
+    expect(tip(0, 0.01)).toBe("รายจ่ายมากกว่ารายรับ ควรปรับแผน")
+    expect(tip(100, 99)).toBe("ออมอยู่ 1.0% เป้า 20%")
+    expect(tip(100, 80)).toBe("ออมเงินได้ดีมาก!")
+  })
+  it("RULE: cash-flow tip has separate texts for surplus, deficit, equal and 0/0 (lib/financial-score.ts:63)", () => {
+    const tip = (i: number, e: number) => score(i, e).details[3].tip
+    expect(tip(0, 0)).toBe("ยังไม่มีรายรับ-รายจ่ายในรอบนี้")
+    expect(tip(100, 100)).toBe("รายรับเท่ากับรายจ่าย")
+    expect(tip(100.01, 100)).toBe("รายรับมากกว่ารายจ่าย ดีมาก!")
+    expect(tip(100, 100.01)).toBe("รายจ่ายมากกว่ารายรับ ควรปรับแผน")
+    expect([part(score(100, 100), 3), part(score(100, 100.01), 3)]).toEqual([20, 0])
   })
 })
 
@@ -499,10 +514,11 @@ describe("recurring", () => {
     expect(firstNextDate("2026-05-11", "weekly")).toBe("2026-05-11")
     expect(firstNextDate("", "weekly")).toBe("")
   })
-  // BUG: เพดาน 1000 รอบ -> รายสัปดาห์ที่เริ่มเกิน ~19 ปีก่อน ได้ next_date ในอดีต (กรณีสุดโต่ง)
-  it.fails("RULE: first next_date is after today even for a very old start date (lib/recurring.ts:86)", () => {
+  it("RULE: first next_date is after today even for a very old start date, no iteration cap (lib/recurring.ts:87)", () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 4, 10, 12))
-    expect(firstNextDate("2000-01-01", "weekly") > "2026-05-10").toBe(true)
+    // 2000-01-01 เป็นวันเสาร์ -> เสาร์แรกหลัง 2026-05-10 คือ 2026-05-16
+    expect(firstNextDate("2000-01-01", "weekly")).toBe("2026-05-16")
+    expect(firstNextDate("1900-01-01", "weekly")).toBe("2026-05-11")
   })
   it("RULE: resume skips missed rounds and includes today (lib/recurring.ts:96)", () => {
     const item = { next_date: "2026-05-03", start_date: "2026-05-03", cycle: "weekly" }
@@ -597,10 +613,11 @@ describe("reminder message", () => {
   it("RULE: transactions are needed from the opening date (lib/reminder-message.ts:41)", () => {
     expect(reminderTxSince(reminderBase)).toBe("2026-05-01")
   })
-  // BUG (เอกสารล้าสมัย): CLAUDE.md ว่า cron ยังไม่รองรับ early payday แต่โค้ดรองรับแล้ว
-  it.fails("RULE: CLAUDE.md - cron calculation does not support early payday (lib/reminder-message.ts:60)", () => {
-    const s = computeReminderSpendable({ ...reminderBase, earlyPayday: { actual: "2026-05-23", scheduled: "2026-05-25" } })!
-    expect(s.nextIncomeDate).toBe("2026-05-25")
+  it("RULE: cron calculation honours a confirmed early payday (lib/reminder-message.ts:60)", () => {
+    const early = (actual: string) => computeReminderSpendable({ ...reminderBase, earlyPayday: { actual, scheduled: "2026-05-25" } })!.nextIncomeDate
+    expect(early("2026-05-23")).toBe("2026-06-25")
+    expect(early("2026-05-24")).toBe("2026-05-25") // ยังไม่ถึงวันที่เงินเข้าจริง
+    expect(computeReminderSpendable(reminderBase)!.nextIncomeDate).toBe("2026-05-25")
   })
 })
 
