@@ -8,6 +8,7 @@ export type SavingsTx = {
   type: string
   amount: number | string
   kind?: string | null
+  date?: string
 }
 
 // รายการนี้เป็นการเก็บเงิน/ลงทุน (ฝากหรือถอน) หรือไม่
@@ -15,17 +16,19 @@ export function isSavingKind(kind: string | null | undefined): boolean {
   return kind === "saving" || kind === "investment"
 }
 
-// ยอดเก็บเงิน/ลงทุนสะสม = ยอดตั้งต้น + ฝาก − ถอน (ทุกวันที่ ทุกรอบ)
+// ยอดเก็บเงิน/ลงทุนสะสม = ยอดตั้งต้น + ฝาก − ถอน (ทุกรอบ)
+// ส่ง today (YYYY-MM-DD) = ไม่นับรายการที่วันที่อยู่ในอนาคต (เหมือน calcSpendable)
 // savingRaw/investmentRaw = ค่าจริงที่อาจติดลบ, saving/investment = ค่าแสดงผล (ไม่ต่ำกว่า 0)
 export function computeSavingsTotals(
   transactions: SavingsTx[],
-  opts: { savingStart: number; investmentStart: number }
+  opts: { savingStart: number; investmentStart: number; today?: string }
 ): { saving: number; investment: number; savingRaw: number; investmentRaw: number } {
   const startOf = (v: number): number => (Number.isFinite(v) ? v : 0)
   let savingRaw = startOf(opts.savingStart)
   let investmentRaw = startOf(opts.investmentStart)
   for (const t of transactions) {
     if (!isSavingKind(t.kind)) continue
+    if (opts.today && t.date && t.date > opts.today) continue
     const n = Number(t.amount)
     if (!Number.isFinite(n)) continue
     const signed = t.type === "expense" ? n : t.type === "income" ? -n : 0

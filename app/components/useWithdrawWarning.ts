@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { supabase, getCurrentUser } from "@/lib/supabase"
 import { fetchAllRows } from "@/lib/fetch-all"
 import { computeSavingsTotals, isSavingKind, wouldOverdraw, type SavingsTx } from "@/lib/savings"
+import { todayInBangkok } from "@/lib/income-schedule"
 
 type Loaded = { txs: (SavingsTx & { id: string })[]; savingStart: number; investmentStart: number }
 
@@ -31,7 +32,7 @@ export function useWithdrawWarning(params: {
         fetchAllRows(() =>
           supabase
             .from("transactions")
-            .select("id, amount, type, kind")
+            .select("id, amount, type, kind, date")
             .eq("user_id", user.id)
             .in("kind", ["saving", "investment"])
             .order("id", { ascending: true })
@@ -59,7 +60,7 @@ export function useWithdrawWarning(params: {
   if (!needs || !loaded || !Number.isFinite(amount) || amount <= 0) return ""
   const totals = computeSavingsTotals(
     loaded.txs.filter(t => !excludeId || t.id !== excludeId),
-    { savingStart: loaded.savingStart, investmentStart: loaded.investmentStart }
+    { savingStart: loaded.savingStart, investmentStart: loaded.investmentStart, today: todayInBangkok() }
   )
   const raw = kind === "saving" ? totals.savingRaw : totals.investmentRaw
   if (!wouldOverdraw(raw, amount)) return ""
