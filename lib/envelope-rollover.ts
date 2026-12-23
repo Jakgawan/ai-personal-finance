@@ -78,14 +78,16 @@ export function reconcileCarryIns(stored: Map<string, number>, computed: CarryIn
 
 // carry_in = max(0, amount + ยอดยกมาของรอบก่อน − ที่ใช้ไปในรอบก่อน) เฉพาะซองที่สร้างก่อนรอบนี้
 // ซองที่ไม่เปิดยกยอด = ไม่มีแถว (เงินเหลือกลับเข้าเงินใช้ได้)
+// รอบก่อนรวมแล้วติดลบ (prevPeriodNegative) = ยังคืนแถวเดิมแต่ carry_in 0 (เติมแค่ amount ปกติ และทับแถวเก่าที่เป็นบวก)
 export function computeCarryIns(input: {
   envelopes: RolloverEnvelope[]
   prevStart: string
   periodStart: string
   prevCarryIns: Map<string, number>
   transactions: Tx[]
+  prevPeriodNegative?: boolean
 }): CarryInRow[] {
-  const { envelopes, prevStart, periodStart, prevCarryIns, transactions } = input
+  const { envelopes, prevStart, periodStart, prevCarryIns, transactions, prevPeriodNegative } = input
   return envelopes
     .filter(
       (e) =>
@@ -108,7 +110,7 @@ export function computeCarryIns(input: {
         .reduce((sum, t) => sum + safeAmount(t.amount), 0)
       const left = safeAmount(e.amount) + (prevCarryIns.get(e.id) ?? 0) - spent
       // ไม่ถึง 0.5 บาทปัดเป็น 0, ที่เหลือปัดทศนิยม 2 ตำแหน่ง
-      const carry = left < 0.5 ? 0 : Math.round(left * 100) / 100
+      const carry = prevPeriodNegative || left < 0.5 ? 0 : Math.round(left * 100) / 100
       return { envelope_id: e.id, period_start: periodStart, carry_in: carry }
     })
 }

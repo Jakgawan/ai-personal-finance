@@ -360,6 +360,27 @@ export default function Dashboard() {
   const prevEnd = addDays(period.start, -1)
   const prevStart = getPreviousIncomeDate(prevEnd, { incomeSources, payCycles: cycles, earlyPayday })?.date ?? `${prevEnd.slice(0, 7)}-01`
 
+  // ---- ขึ้นรอบใหม่ (งาน 5c) ----
+  const prevPaydayDate = prev?.date ?? null
+  const prevPeriodStart = prevPaydayDate
+    ? getPreviousIncomeDate(addDays(prevPaydayDate, -1), { incomeSources, payCycles: cycles, earlyPayday })?.date ?? null
+    : null
+  const loadFailed: boolean = dataError || openingError
+  const transition: PeriodTransition = useMemo(() => {
+    // ยังโหลดไม่ครบ หรือโหลดล้มเหลว (ยอดตั้งต้น/โปรไฟล์/รายการ) -> ไม่ทำอะไร ไม่ยกยอด ไม่เขียนข้อมูล
+    if (loadFailed || retrying || loading || !openingLoaded || !profile || !activeOpening) return { kind: "none" }
+    return getPeriodTransition({
+      today,
+      prevIncomeDate: prevPaydayDate,
+      prevPeriodStart,
+      opening: { amount: activeOpening.amount, opening_date: activeOpening.opening_date },
+      transactions,
+      lastPeriodDecided: profile.last_period_decided,
+      incomePromptDismissed: profile.income_prompt_dismissed,
+      pref: profile.carryover_pref,
+    })
+  }, [loadFailed, retrying, loading, openingLoaded, profile, activeOpening, today, prevPaydayDate, prevPeriodStart, transactions])
+
   // ---- ซองเงินรอบใหม่: โหลดเงินยกมา ถ้ารอบนี้ยังไม่มีแถวให้คำนวณแล้วบันทึก ----
   // ซองยังอยู่รอบก่อนจนกว่ารอบใหม่จะเริ่มจริง (ยังไม่จดเงินเดือน = ยังไม่เติมซอง)
   const { start: periodStart, prevStart: envPrevStart } = envelopePeriodStarts({
@@ -372,9 +393,19 @@ export default function Dashboard() {
     openingDate: activeOpening?.opening_date ?? null,
     fallbackStart: period.start,
   })
-  const carryKey = `${periodStart}|${envelopeRows.filter((e) => e.carry_over).map((e) => e.id).sort().join(",")}`
+  // รอบก่อนติดลบ -> ซองไม่ยกเงินมา (ทั้งก่อนตัดสิน และหลังบันทึกแถว carryover แล้ว)
+  // จำวันเงินเข้าที่เคยติดลบไว้ กันค่าเด้งเป็น false ช่วงที่โปรไฟล์อัปเดตแล้วแต่แถว carryover ยังโหลดไม่มา
+  const [negativePayday, setNegativePayday] = useState<string | null>(null)
   useEffect(() => {
-    if (loading || dataError || !envelopesLoaded) return
+    if (transition.kind === "carry" && transition.action === "negative") setNegativePayday(transition.payday)
+  }, [transition])
+  const prevPeriodNegative: boolean =
+    (transition.kind === "carry" && transition.action === "negative" && transition.payday === periodStart) ||
+    negativePayday === periodStart ||
+    openingRows.some((r) => r.source === "carryover" && r.opening_date === periodStart && r.leftover !== null && r.leftover < 0)
+  const carryKey = `${periodStart}|${envelopeRows.filter((e) => e.carry_over).map((e) => e.id).sort().join(",")}|${prevPeriodNegative ? "neg" : ""}`
+  useEffect(() => {
+    if (loading || dataError || !envelopesLoaded || !openingLoaded || openingError) return
     const carryEnvelopes = envelopeRows.filter((e) => e.carry_over)
     if (carryEnvelopes.length === 0) return
     const key = carryKey
@@ -400,7 +431,7 @@ export default function Dashboard() {
         // คำนวณใหม่ทุกครั้ง (จดรายจ่ายย้อนหลังได้) แต่เขียนเฉพาะแถวที่ยอดเปลี่ยน
         const rows = reconcileCarryIns(
           map,
-          computeCarryIns({ envelopes: carryEnvelopes, prevStart: envPrevStart, periodStart, prevCarryIns, transactions })
+          computeCarryIns({ envelopes: carryEnvelopes, prevStart: envPrevStart, periodStart, prevCarryIns, transactions, prevPeriodNegative })
         )
         if (rows.length === 0) {
           ok = true
@@ -426,7 +457,7 @@ export default function Dashboard() {
       }
     }
     carryQueue.current = carryQueue.current.then(run)
-  }, [loading, dataError, envelopesLoaded, envelopeRows, transactions, periodStart, envPrevStart, carryKey])
+  }, [loading, dataError, envelopesLoaded, envelopeRows, transactions, periodStart, envPrevStart, carryKey, prevPeriodNegative, openingLoaded, openingError])
 
   // ยังไม่รู้ยอดยกมาของรอบนี้ -> รอก่อน ไม่แสดงตัวเลขที่จะเปลี่ยนทีหลัง
   const carryPending: boolean = envelopeRows.some((e) => e.carry_over) && carry?.periodStart !== periodStart
@@ -454,27 +485,6 @@ export default function Dashboard() {
     : null
   // ยอดรอบนี้เป็น 0 พอดี (เช่น ขึ้นรอบใหม่แบบไม่ยกยอด) ไม่ใช่ใช้เกิน → แสดงเป็นข้อมูล ไม่ใช่ความผิดพลาด
   const zeroBalance: boolean = !!spend && spend.state === "negative" && Math.round(spend.overBy) === 0
-
-  // ---- ขึ้นรอบใหม่ (งาน 5c) ----
-  const prevPaydayDate = prev?.date ?? null
-  const prevPeriodStart = prevPaydayDate
-    ? getPreviousIncomeDate(addDays(prevPaydayDate, -1), { incomeSources, payCycles: cycles, earlyPayday })?.date ?? null
-    : null
-  const loadFailed: boolean = dataError || openingError
-  const transition: PeriodTransition = useMemo(() => {
-    // ยังโหลดไม่ครบ หรือโหลดล้มเหลว (ยอดตั้งต้น/โปรไฟล์/รายการ) -> ไม่ทำอะไร ไม่ยกยอด ไม่เขียนข้อมูล
-    if (loadFailed || retrying || loading || !openingLoaded || !profile || !activeOpening) return { kind: "none" }
-    return getPeriodTransition({
-      today,
-      prevIncomeDate: prevPaydayDate,
-      prevPeriodStart,
-      opening: { amount: activeOpening.amount, opening_date: activeOpening.opening_date },
-      transactions,
-      lastPeriodDecided: profile.last_period_decided,
-      incomePromptDismissed: profile.income_prompt_dismissed,
-      pref: profile.carryover_pref,
-    })
-  }, [loadFailed, retrying, loading, openingLoaded, profile, activeOpening, today, prevPaydayDate, prevPeriodStart, transactions])
 
   // บันทึกการตัดสินใจเรื่องยกยอด: mode "reset" = ไม่ยก (เพิ่มแถว carryover ยอด 0), "mark" = แค่จดว่าตัดสินแล้ว
   // คืน true เมื่อสำเร็จทั้งหมด; error ใดๆ แจ้ง toast แล้วคืน false
