@@ -212,7 +212,7 @@ Next.js 16.4.6 (App Router), TypeScript, Tailwind CSS v4, Supabase (auth + Postg
 
 ## Testing Strategy
 
-- **Unit test (Vitest, `npm test`)** — 749 test (2026-12-23) ครอบสูตรเงิน/ยกยอด/รอบเงิน/OCR parse/API route validation/บั๊กเก่า (`lib/regressions.test.ts`)/กฎที่ซ่อนอยู่ (`lib/hidden-rules.test.ts`, `lib/business-rules.test.ts`) — งานที่แตะสูตรเงินหรือบั๊กเก่าต้องเพิ่ม test (ใช้ agent `tester`); เทสต์ต้องพังได้กับโค้ดเก่า (ดู Key Learnings)
+- **Unit test (Vitest, `npm test`)** — 973 test (2026-12-23) ครอบสูตรเงิน/ยกยอด/รอบเงิน/OCR parse/API route validation/บั๊กเก่า (`lib/regressions.test.ts`)/กฎที่ซ่อนอยู่ (`lib/hidden-rules.test.ts`, `lib/business-rules.test.ts`, `lib/hidden-rules-audit.test.ts` 127 กฎ ผล `docs/hidden-rules-report.md`)/บั๊กที่เคยแก้ทุกตัวที่ทดสอบได้ (`lib/regressions-history.test.ts` 66 test ผ่านการพิสูจน์ด้วยการใส่บั๊กเดิมกลับ 68 จุด จับได้ครบ)/ตรวจโค้ดกันบั๊กประเภทเดิม (`lib/static-guards.test.ts`: native dialog, emoji, console.log, auth ของ API AI, key ใน URL, รุ่นโมเดล, getUser ฝั่ง client, XSS, write ไม่เช็ค error, ตารางไม่มี RLS) — งานที่แตะสูตรเงินหรือบั๊กเก่าต้องเพิ่ม test (ใช้ agent `tester`); เทสต์ต้องพังได้กับโค้ดเก่า (ดู Key Learnings)
 - **ทดสอบเบราว์เซอร์ (Playwright ในเครื่อง cloud)** — ล็อกอินบัญชีทดสอบ + ดัก `/rest/v1/**` ด้วยข้อมูลจำลอง (ไม่เขียน DB จริง) + ดัก `/api/*` ที่เรียก AI; ตรวจ 390px และ 1280px ก่อน commit
 - **ผู้ใช้ทดสอบบนมือถือจริง** บน Vercel Preview ก่อน merge
 - **Sentry** จับ error บน production
