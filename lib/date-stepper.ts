@@ -32,3 +32,24 @@ export function labelForDate(date: string, today: string): string {
   if (daysAgo >= 2 && daysAgo <= 6) return `${daysAgo} วันก่อน`
   return d.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" })
 }
+
+export type QuickSavePlan = { date: string; isToday: boolean; toastDate: string | null }
+
+export function planQuickSave(selectedDate: string, today: string): QuickSavePlan | null {
+  if (!parseLocal(selectedDate) || !parseLocal(today)) return null
+  const isToday = selectedDate === today
+  return {
+    date: selectedDate,
+    isToday,
+    toastDate: isToday ? null : labelForDate(selectedDate, today) || selectedDate,
+  }
+}
+
+export function quickSaveToastMessage(
+  itemText: string,
+  amountText: string,
+  toastDate: string | null,
+  envelopeSkipped: boolean,
+): string {
+  return `บันทึก ${itemText} ${amountText}${toastDate ? ` (${toastDate})` : ""} แล้ว${envelopeSkipped ? " (ไม่ได้หักจากซอง เพราะโหลดซองไม่สำเร็จ)" : ""}`
+}

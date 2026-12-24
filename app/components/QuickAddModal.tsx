@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react"
 import { supabase, getCurrentUser } from "@/lib/supabase"
 import { Plus, Loader2, X, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Camera, Mail } from "lucide-react"
-import { stepDate, labelForDate } from "@/lib/date-stepper"
+import { stepDate, labelForDate, planQuickSave, quickSaveToastMessage } from "@/lib/date-stepper"
 import KindSelector, { type FormKind } from "./KindSelector"
 import { useWithdrawWarning } from "./useWithdrawWarning"
 import { showToast } from "./Toast"
@@ -352,13 +352,16 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     }, 500)
   }
 
+  const quickSavePlan = planQuickSave(date, todayLocal())
+
   // แตะ -> บันทึกทันที + Toast ให้ยกเลิกได้
   const handleQuickSave = async (item: TopItem) => {
     if (longPressed.current) {
       longPressed.current = false
       return
     }
-    if (loading || savingRef.current) return
+    const plan = planQuickSave(date, todayLocal())
+    if (loading || savingRef.current || !plan) return
     savingRef.current = true
     const session = batchSessionRef.current
     try {
@@ -375,7 +378,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         user_id: user.id,
         name: item.name,
         amount: item.amount,
-        date: todayLocal(),
+        date: plan.date,
         type,
         category: item.category,
         cycle_id: null,
@@ -388,15 +391,17 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       }
       const newId: string = (data as { id: string }).id
       window.dispatchEvent(new CustomEvent("transactionAdded"))
-      if (type === "income") window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: todayLocal() } }))
+      if (type === "income") window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: plan.date } }))
       setLoading(false)
       if (!batch) {
         onClose()
       } else if (session === batchSessionRef.current) {
-        setTodayTx(prev => [{ id: newId, name: item.name, amount: item.amount, type, kind: "regular" }, ...prev])
+        if (plan.isToday) {
+          setTodayTx(prev => [{ id: newId, name: item.name, amount: item.amount, type, kind: "regular" }, ...prev])
+        }
         setSavedCount(n => n + 1)
       }
-      showToast(`บันทึก ${itemLabel(item)} ${formatBaht(item.amount)} แล้ว${envelopeSkipped ? " (ไม่ได้หักจากซอง เพราะโหลดซองไม่สำเร็จ)" : ""}`, "success", {
+      showToast(quickSaveToastMessage(itemLabel(item), formatBaht(item.amount), plan.toastDate, envelopeSkipped), "success", {
         label: "ยกเลิก",
         onClick: async () => {
           const { error: delError } = await supabase.from("transactions").delete().eq("id", newId)
@@ -877,7 +882,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                       key={`${item.name}|${item.amount}|${item.category ?? ""}`}
                       type="button"
                       // รอรู้ก่อนว่าซองที่จำไว้ยังใช้อยู่ไหม ไม่งั้นซองหายเงียบๆ
-                      disabled={loading || (type === "expense" && !!item.envelopeId && envelopeLoad === "loading")}
+                      disabled={loading || !quickSavePlan || (type === "expense" && !!item.envelopeId && envelopeLoad === "loading")}
                       aria-label={`บันทึก ${itemLabel(item)} ${formatBaht(item.amount)}`}
                       onPointerDown={() => startPress(item)}
                       onPointerUp={clearPressTimer}
