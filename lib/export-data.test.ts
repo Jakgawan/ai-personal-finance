@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { SupabaseClient } from "@supabase/supabase-js"
+import ts from "typescript"
 import { describe, expect, it } from "vitest"
 import { EXPORT_EXCLUDED, EXPORT_TABLES, exportAllData, exportFilename } from "./export-data"
 import { PAGE_SIZE } from "./fetch-all"
@@ -86,5 +87,15 @@ describe("exportAllData", () => {
     for (const name of EXPORT_EXCLUDED) {
       expect(src).not.toContain(`from("${name}"`)
     }
+  })
+})
+
+describe("DataSection export UI & Blob revocation", () => {
+  const dataSectionPath = join(__dirname, "../app/settings/components/DataSection.tsx")
+
+  it("uses 'สินทรัพย์และหนี้สิน' and removes 'สินทรัพย์/หนี้สินระยะยาว' in the summary text", () => {
+    const src = readFileSync(dataSectionPath, "utf8")
+    expect(src).toContain("สินทรัพย์และหนี้สิน")
+    expect(src).not.toContain("สินทรัพย์/หนี้สินระยะยาว")
   })
 })
