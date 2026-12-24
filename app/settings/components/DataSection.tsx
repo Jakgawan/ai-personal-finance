@@ -43,7 +43,7 @@ export default function DataSection() {
   return (
     <div className="flex flex-col gap-4 max-w-2xl">
       <section className="bg-white rounded-xl border border-gray-200 card-padding-token flex flex-col gap-3">
-        <h2 className="text-base font-semibold text-gray-800">ส่งออกข้อมูลทั้งหมด</h2>
+        <h2 className="text-base font-semibold text-gray-800">ส่งออกข้อมูลการเงินส่วนตัว</h2>
         <p className="text-sm text-gray-600">
           ดาวน์โหลดข้อมูลการเงินของคุณเป็นไฟล์ JSON หนึ่งไฟล์
           เก็บไว้เอง หรือเปิดกับโปรแกรมอื่นได้
@@ -54,7 +54,7 @@ export default function DataSection() {
           — รวม {EXPORT_TABLES.length} ตาราง
         </p>
         <p className="text-xs text-gray-400">
-          ไม่รวม: ข้อมูลการแจ้งเตือนในเครื่อง และประวัติแชท AI
+          ไม่รวม: ข้อมูลธุรกิจ ข้อมูลการแจ้งเตือนในเครื่อง และประวัติแชท AI
         </p>
         <button
           type="button"
