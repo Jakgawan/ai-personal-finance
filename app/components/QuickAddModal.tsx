@@ -693,8 +693,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-end md:items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl w-full max-w-md shadow-xl max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="flex-1 min-h-0 overflow-y-auto">
+      <div className="bg-white rounded-2xl w-full max-w-md shadow-xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between px-6 pt-5 pb-3">
           <div>
             <h2 className="text-lg font-semibold text-gray-800">{batch ? "จดรายการของวันนี้" : "บันทึกรายการ"}</h2>
@@ -825,6 +824,14 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
               {!amountError && amountHint && <p className="text-xs text-gray-500 mt-1">{amountHint}</p>}
               {!amountError && withdrawWarning && <p className="text-xs text-amber-600 mt-1">{withdrawWarning}</p>}
             </div>
+
+            <button
+              onClick={handleSave}
+              disabled={!canSave}
+              className="w-full bg-[#1D9E75] text-white rounded-lg btn-height-token text-sm font-medium hover:bg-[#178a64] disabled:opacity-50 transition-colors"
+            >
+              {loading ? "กำลังบันทึก..." : "บันทึก"}
+            </button>
 
             {showEnvelopeRow && (
               <div>
@@ -1063,29 +1070,14 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                 {todayStatus === "ok" && !todayTruncated && (
                   <p className="text-sm font-semibold text-gray-800">รวมรายจ่ายวันนี้ ฿{formatAmount(todayExpenseTotal)}</p>
                 )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-full border border-[#1D9E75] text-[#1D9E75] rounded-lg btn-height-token text-sm font-medium hover:bg-green-50 transition-colors"
+                >
+                  เสร็จ
+                </button>
               </div>
-            )}
-          </div>
-        )}
-        </div>
-
-        {inputMode === "form" && (
-          <div className="shrink-0 border-t border-gray-100 bg-white px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col gap-2">
-            <button
-              onClick={handleSave}
-              disabled={!canSave}
-              className="w-full bg-[#1D9E75] text-white rounded-lg btn-height-token text-sm font-medium hover:bg-[#178a64] disabled:opacity-50 transition-colors"
-            >
-              {loading ? "กำลังบันทึก..." : "บันทึก"}
-            </button>
-            {batch && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-full border border-[#1D9E75] text-[#1D9E75] rounded-lg btn-height-token text-sm font-medium hover:bg-green-50 transition-colors"
-              >
-                เสร็จ
-              </button>
             )}
           </div>
         )}
