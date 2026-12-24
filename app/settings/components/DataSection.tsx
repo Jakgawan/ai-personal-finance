@@ -31,7 +31,7 @@ export default function DataSection() {
       document.body.appendChild(a)
       a.click()
       a.remove()
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
       showToast("ดาวน์โหลดไฟล์แล้ว", "success")
     } catch {
       showToast("ดาวน์โหลดไม่สำเร็จ ลองใหม่อีกครั้ง", "error")

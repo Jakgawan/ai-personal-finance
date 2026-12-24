@@ -90,6 +90,41 @@ describe("exportAllData", () => {
   })
 })
 
+function isRevokeDeferred60s(source: string): boolean {
+  const sf = ts.createSourceFile("DataSection.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const all: ts.Node[] = []
+  const visit = (n: ts.Node) => {
+    all.push(n)
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+
+  const revokeCalls = all.filter(
+    (n): n is ts.CallExpression =>
+      ts.isCallExpression(n) && n.expression.getText(sf) === "URL.revokeObjectURL",
+  )
+  if (revokeCalls.length === 0) return false
+
+  return revokeCalls.every((revokeCall) => {
+    let cur: ts.Node | undefined = revokeCall.parent
+    while (cur) {
+      if (
+        ts.isCallExpression(cur) &&
+        /^(window\.|globalThis\.)?setTimeout$/.test(cur.expression.getText(sf)) &&
+        cur.arguments.length >= 2 &&
+        revokeCall.pos >= cur.arguments[0].pos &&
+        revokeCall.end <= cur.arguments[0].end &&
+        ts.isNumericLiteral(cur.arguments[1]) &&
+        Number(cur.arguments[1].text.replace(/_/g, "")) === 60000
+      ) {
+        return true
+      }
+      cur = cur.parent
+    }
+    return false
+  })
+}
+
 describe("DataSection export UI & Blob revocation", () => {
   const dataSectionPath = join(__dirname, "../app/settings/components/DataSection.tsx")
 
@@ -98,4 +133,14 @@ describe("DataSection export UI & Blob revocation", () => {
     expect(src).toContain("สินทรัพย์และหนี้สิน")
     expect(src).not.toContain("สินทรัพย์/หนี้สินระยะยาว")
   })
+
+  it("revokes the Blob URL inside setTimeout(..., 60_000) rather than synchronously in handleDownload", () => {
+    expect(isRevokeDeferred60s(`function f(u: string) { URL.revokeObjectURL(u) }`)).toBe(false)
+    expect(isRevokeDeferred60s(`function f(u: string) { setTimeout(() => URL.revokeObjectURL(u), 1000) }`)).toBe(false)
+    expect(isRevokeDeferred60s(`function f(u: string) { setTimeout(() => URL.revokeObjectURL(u), 60_000) }`)).toBe(true)
+
+    const src = readFileSync(dataSectionPath, "utf8")
+    expect(isRevokeDeferred60s(src)).toBe(true)
+  })
 })
+
