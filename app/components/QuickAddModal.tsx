@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef, useCallback } from "react"
 import { supabase, getCurrentUser } from "@/lib/supabase"
-import { Plus, Loader2, X, ChevronDown, ChevronUp, Camera, Mail } from "lucide-react"
+import { Plus, Loader2, X, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Camera, Mail } from "lucide-react"
+import { stepDate, labelForDate, planQuickSave, quickSaveToastMessage } from "@/lib/date-stepper"
 import KindSelector, { type FormKind } from "./KindSelector"
 import { useWithdrawWarning } from "./useWithdrawWarning"
 import { showToast } from "./Toast"
@@ -311,14 +312,8 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
   })
   const canSave = !loading && !amountInvalid && !!date && !envelopeBlocked
 
-  const dateSummary = (() => {
-    if (!date) return "ยังไม่ได้เลือกวันที่"
-    if (date === todayLocal()) return "วันนี้"
-    const [y, m, d] = date.split("-").map(Number)
-    if (!y || !m || !d) return date
-    return new Date(y, m - 1, d).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" })
-  })()
-  const detailsSummary = [dateSummary, mode === "full" && category ? category : ""].filter(Boolean).join(" · ")
+  // The date stepper already shows the date; only warn here when it is empty
+  const detailsSummary = !date ? "ยังไม่ได้เลือกวันที่" : mode === "full" ? category : ""
 
   // โหลดซองพลาดทั้งที่มีซองจากหน้าแรก -> ยังต้องแสดงแถวซองให้กด "ไม่ใช้ซอง" ได้
   const envelopeLoadFailed = envelopeLoad === "error" && !!initialEnvelopeId
@@ -357,13 +352,16 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
     }, 500)
   }
 
+  const quickSavePlan = planQuickSave(date, todayLocal())
+
   // แตะ -> บันทึกทันที + Toast ให้ยกเลิกได้
   const handleQuickSave = async (item: TopItem) => {
     if (longPressed.current) {
       longPressed.current = false
       return
     }
-    if (loading || savingRef.current) return
+    const plan = planQuickSave(date, todayLocal())
+    if (loading || savingRef.current || !plan) return
     savingRef.current = true
     const session = batchSessionRef.current
     try {
@@ -380,7 +378,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
         user_id: user.id,
         name: item.name,
         amount: item.amount,
-        date: todayLocal(),
+        date: plan.date,
         type,
         category: item.category,
         cycle_id: null,
@@ -393,15 +391,17 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
       }
       const newId: string = (data as { id: string }).id
       window.dispatchEvent(new CustomEvent("transactionAdded"))
-      if (type === "income") window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: todayLocal() } }))
+      if (type === "income") window.dispatchEvent(new CustomEvent("incomeRecorded", { detail: { date: plan.date } }))
       setLoading(false)
       if (!batch) {
         onClose()
       } else if (session === batchSessionRef.current) {
-        setTodayTx(prev => [{ id: newId, name: item.name, amount: item.amount, type, kind: "regular" }, ...prev])
+        if (plan.isToday) {
+          setTodayTx(prev => [{ id: newId, name: item.name, amount: item.amount, type, kind: "regular" }, ...prev])
+        }
         setSavedCount(n => n + 1)
       }
-      showToast(`บันทึก ${itemLabel(item)} ${formatBaht(item.amount)} แล้ว${envelopeSkipped ? " (ไม่ได้หักจากซอง เพราะโหลดซองไม่สำเร็จ)" : ""}`, "success", {
+      showToast(quickSaveToastMessage(itemLabel(item), formatBaht(item.amount), plan.toastDate, envelopeSkipped), "success", {
         label: "ยกเลิก",
         onClick: async () => {
           const { error: delError } = await supabase.from("transactions").delete().eq("id", newId)
@@ -882,7 +882,7 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                       key={`${item.name}|${item.amount}|${item.category ?? ""}`}
                       type="button"
                       // รอรู้ก่อนว่าซองที่จำไว้ยังใช้อยู่ไหม ไม่งั้นซองหายเงียบๆ
-                      disabled={loading || (type === "expense" && !!item.envelopeId && envelopeLoad === "loading")}
+                      disabled={loading || !quickSavePlan || (type === "expense" && !!item.envelopeId && envelopeLoad === "loading")}
                       aria-label={`บันทึก ${itemLabel(item)} ${formatBaht(item.amount)}`}
                       onPointerDown={() => startPress(item)}
                       onPointerUp={clearPressTimer}
@@ -902,6 +902,34 @@ export default function QuickAddModal({ open, onClose, mode, categories, cycles,
                 </div>
               </div>
             )}
+
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => { setDate(stepDate(date, -1)); setDateHint("") }}
+                aria-label="ย้อนไปอีกวัน"
+                className="w-10 h-10 flex items-center justify-center rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowDetails(true)}
+                aria-label="เลือกวันที่"
+                className="flex-1 text-center text-sm font-medium text-gray-800 py-2 rounded-lg hover:bg-gray-50"
+              >
+                {labelForDate(date, todayLocal()) || date || "เลือกวันที่"}
+              </button>
+              <button
+                type="button"
+                disabled={date >= todayLocal()}
+                onClick={() => { setDate(stepDate(date, +1)); setDateHint("") }}
+                aria-label="ไปอีกวัน"
+                className="w-10 h-10 flex items-center justify-center rounded-full border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
 
             <button
               type="button"

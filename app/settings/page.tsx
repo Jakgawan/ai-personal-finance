@@ -12,7 +12,8 @@ import DisplaySection from "./components/DisplaySection"
 import NotificationsSection from "./components/NotificationsSection"
 import SavingsSection from "./components/SavingsSection"
 import EnvelopesSection from "./components/EnvelopesSection"
-import { ChevronLeft, User, CalendarDays, Tag, RefreshCw, Target, Bell, Globe, PiggyBank, Mail } from "lucide-react"
+import DataSection from "./components/DataSection"
+import { ChevronLeft, User, CalendarDays, Tag, RefreshCw, Target, Bell, Globe, PiggyBank, Mail, Download } from "lucide-react"
 
 const menuItems = [
   { id: "profile", label: "โปรไฟล์", icon: User },
@@ -21,6 +22,7 @@ const menuItems = [
   { id: "recurring", label: "รายการซ้ำ", icon: RefreshCw },
   { id: "savings", label: "เงินเก็บและเงินลงทุน", icon: PiggyBank },
   { id: "envelopes", label: "ซองเงิน", icon: Mail },
+  { id: "data", label: "ข้อมูลของฉัน", icon: Download },
   { id: "goals", label: "เป้าหมาย", icon: Target },
   { id: "notifications", label: "แจ้งเตือน", icon: Bell },
   { id: "display", label: "การแสดงผล", icon: Globe },
@@ -86,6 +88,7 @@ function SettingsContent() {
         {active === "savings" && <SavingsSection />}
         {active === "envelopes" && <EnvelopesSection />}
         {active === "notifications" && <NotificationsSection />}
+        {active === "data" && <DataSection />}
         {active === "goals" && (
           <div className="text-gray-400 text-sm">Coming soon...</div>
         )}
